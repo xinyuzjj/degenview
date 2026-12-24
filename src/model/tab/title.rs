@@ -416,7 +416,7 @@ mod tests {
             0,
         );
         let block = price_block(DataSource::CryptoCap, "TOTAL", Some(&total)).unwrap();
-        assert_eq!(block.price, "1.736T");
+        assert_eq!(block.price, "1.736万亿");
         let dominance = WatchlistQuote::from_source(
             ("BTC.D", DataSource::CryptoCap),
             &SourceQuote {

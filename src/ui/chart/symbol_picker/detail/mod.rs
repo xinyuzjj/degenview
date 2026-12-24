@@ -796,7 +796,7 @@ mod tests {
         let cap = DataSource::CryptoCap;
         assert_eq!(
             market_price_text(cap, "TOTAL", 1_736_116_730_239.0),
-            "1.736T"
+            "1.736万亿"
         );
         assert_eq!(
             market_change_text(cap, "TOTAL", 23_040_000_000.0),

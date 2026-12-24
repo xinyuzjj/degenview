@@ -864,7 +864,7 @@ mod tests {
             ..WatchlistQuote::default()
         };
         let format = PriceFormat::quoted(cap, "TOTAL");
-        assert_eq!(last_text(Some(&total), Some(cap), format), "1.736T");
+        assert_eq!(last_text(Some(&total), Some(cap), format), "1.736万亿");
         assert_eq!(change_text(Some(&total), Some(cap), format), "-23.04B");
         let dominance = WatchlistQuote {
             last: Some(55.481_2),
@@ -1257,7 +1257,7 @@ mod tests {
     fn compact_numbers() {
         assert_eq!(compact_number(1_234.0), "1234");
         assert_eq!(compact_number(5_600_000.0), "560万");
-        assert_eq!(compact_number(2_000_000_000_000.0), "20000亿");
+        assert_eq!(compact_number(2_000_000_000_000.0), "2万亿");
         assert_eq!(compact_number(999.0), "999");
         assert_eq!(compact_number(0.5), "0.5");
         assert_eq!(spaced_number(22_680_000.0), "2268.00 万");

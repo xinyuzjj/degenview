@@ -20,7 +20,8 @@ pub fn chance(value: f64) -> String {
 
 /// The units a large count or sum is written in, largest first: `1.74亿`, `22.68万`. Chinese
 /// units throughout: this is a Chinese-first fork.
-pub(crate) const COUNT_UNITS: [(f64, &str); 2] = [
+pub(crate) const COUNT_UNITS: [(f64, &str); 3] = [
+    (1_000_000_000_000.0, "万亿"),
     (100_000_000.0, "亿"),
     (10_000.0, "万"),
 ];
