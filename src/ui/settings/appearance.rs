@@ -196,6 +196,31 @@ pub fn daily_change(ui: &mut egui::Ui, current: DailyChange) -> Option<DailyChan
     picked.filter(|choice| *choice != current)
 }
 
+/// The colour convention card: green for rising (the default) or red, as on the mainland's
+/// exchanges. Returns the choice made this frame.
+pub fn red_up(ui: &mut egui::Ui, current: bool) -> Option<bool> {
+    ui.add_space(22.0);
+    let choices = [false, true];
+    let labels = ["绿涨红跌（默认）".to_owned(), "红涨绿跌".to_owned()];
+    let selected = usize::from(current);
+    let mut picked = None;
+    super::window::section(ui, "涨跌配色", None, |ui| {
+        super::card::card_reserving(
+            ui,
+            Icon::Percent,
+            "涨跌配色",
+            Some("A股习惯红涨绿跌，默认沿用绿涨红跌。"),
+            160.0,
+            |ui| {
+                if let Some(index) = kit::menu_picker(ui, 160.0, &labels, selected, true) {
+                    picked = Some(choices[index]);
+                }
+            },
+        );
+    });
+    picked.filter(|choice| *choice != current)
+}
+
 /// The name of the example layout in the miniature tabs. A layout's name is the person's own, not
 /// interface text, so it is not translated.
 const SAMPLE_LAYOUT: &str = "Default";

@@ -398,6 +398,10 @@ impl SettingsHost {
                     crate::model::watchlist::daily_change::set_active(choice);
                     let _ = store.set_daily_change(choice);
                 }
+                SettingsAction::SetRedUp(red_up) => {
+                    crate::ui::theme::set_red_up(red_up);
+                    let _ = store.set_red_up(red_up);
+                }
                 SettingsAction::Restart => out.push(SettingsHostAction::Restart),
                 SettingsAction::UpdateNotifications(settings) => {
                     out.push(SettingsHostAction::UpdateNotifications(settings));

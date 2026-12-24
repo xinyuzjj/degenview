@@ -78,6 +78,7 @@ pub fn run_gui_with(
     model::watchlist::daily_change::set_active(
         degenview_market_core::lock::lock(&store).daily_change(),
     );
+    ui::theme::set_red_up(degenview_market_core::lock::lock(&store).red_up());
     // Before the first chart loads: whether MetaTrader is read, and its broker's symbols and clock.
     service::metatrader::bridge().configure(degenview_market_core::lock::lock(&store).metatrader());
     // A database copied from another Mac becomes this Mac's own before anything reads its ids.

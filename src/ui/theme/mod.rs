@@ -80,6 +80,14 @@ mod state {
     pub fn set_light(light: bool) {
         LIGHT_ACTIVE.store(light, Ordering::Relaxed);
     }
+
+    static RED_UP: AtomicBool = AtomicBool::new(false);
+    pub fn red_up() -> bool {
+        RED_UP.load(Ordering::Relaxed)
+    }
+    pub fn set_red_up(value: bool) {
+        RED_UP.store(value, Ordering::Relaxed);
+    }
 }
 
 #[cfg(test)]
@@ -106,6 +114,16 @@ mod state {
     pub fn set_light(light: bool) {
         LIGHT_ACTIVE.with(|cell| cell.set(light));
     }
+
+    thread_local! {
+        static RED_UP: Cell<bool> = const { Cell::new(false) };
+    }
+    pub fn red_up() -> bool {
+        RED_UP.with(Cell::get)
+    }
+    pub fn set_red_up(value: bool) {
+        RED_UP.with(|cell| cell.set(value));
+    }
 }
 
 /// Puts the theme back to the default when dropped, for a test that switches it: libtest may run
@@ -130,7 +148,7 @@ pub fn worn() -> Colors {
 
 /// The colour worn now.
 pub fn color(key: AppColor) -> Color32 {
-    state::color(is_light(), key)
+    state::color(is_light(), direction(key))
 }
 
 pub fn is_light() -> bool {
@@ -272,6 +290,20 @@ pub fn control_fill() -> Color32 {
 pub fn gutter_background() -> Color32 {
     background()
 }
+/// Swaps rising and falling colours when [`red_up`] is on.
+fn direction(key: AppColor) -> AppColor {
+    if !red_up() {
+        return key;
+    }
+    match key {
+        AppColor::Up => AppColor::Down,
+        AppColor::Down => AppColor::Up,
+        AppColor::CandleUp => AppColor::CandleDown,
+        AppColor::CandleDown => AppColor::CandleUp,
+        other => other,
+    }
+}
+
 /// Rises and buys.
 pub fn up() -> Color32 {
     color(AppColor::Up)
@@ -288,6 +320,16 @@ pub fn candle_palette(appearance: &ChartAppearance) -> Palette {
     let (up, down) = candle_colors(appearance);
     Palette::new(up, down)
 }
+/// Whether rising is red and falling green, as on the mainland's exchanges. Off by default.
+pub fn red_up() -> bool {
+    state::red_up()
+}
+
+/// Sets [`red_up`]. Applied in memory at startup and when Settings changes it.
+pub fn set_red_up(value: bool) {
+    state::set_red_up(value);
+}
+
 /// The up and down colours `appearance` draws with: the ones picked for the chart, else the
 /// theme's candle colours.
 pub fn candle_colors(appearance: &ChartAppearance) -> ([u8; 3], [u8; 3]) {

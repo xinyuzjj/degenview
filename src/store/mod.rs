@@ -19,6 +19,7 @@ pub mod candle_archive;
 pub mod chart;
 mod custom;
 pub mod daily_change;
+pub mod red_up;
 mod deferred;
 pub mod doji;
 pub mod drawing_favorites;

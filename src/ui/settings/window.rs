@@ -203,6 +203,7 @@ pub enum SettingsAction {
     SetChartTimezone(crate::model::timezone::ChartTimezone),
     /// What a market's change is measured from, picked on the Appearance page.
     SetDailyChange(crate::model::watchlist::daily_change::DailyChange),
+    SetRedUp(bool),
     /// The language prompt's Restart Now: quit and open the app again.
     Restart,
     /// A switch on the Notifications page changed: the whole new settings value.
@@ -551,6 +552,11 @@ pub fn show(
                         crate::model::watchlist::daily_change::active(),
                     ) {
                         actions.push(SettingsAction::SetDailyChange(choice));
+                    }
+                    if let Some(red_up) =
+                        crate::ui::settings::appearance::red_up(ui, crate::ui::theme::red_up())
+                    {
+                        actions.push(SettingsAction::SetRedUp(red_up));
                     }
                 },
             );
