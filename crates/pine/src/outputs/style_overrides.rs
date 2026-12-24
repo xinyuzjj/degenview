@@ -82,6 +82,8 @@ pub enum StyleAttribute {
     Color,
     Width,
     LineStyle,
+    /// 阴线（close < open）单独配色。
+    ColorDown,
 }
 
 impl StyleAttribute {
@@ -91,6 +93,7 @@ impl StyleAttribute {
             Self::Color => "color",
             Self::Width => "width",
             Self::LineStyle => "linestyle",
+            Self::ColorDown => "colordown",
         }
     }
 }
@@ -127,6 +130,12 @@ impl StyleOverrides {
             .get(&Self::key(kind, id, StyleAttribute::Width))
             .and_then(|value| value.parse::<usize>().ok())
             .map(|width| width.clamp(1, 20))
+    }
+
+    /// 阴线（close < open）专用颜色覆盖。
+    pub fn color_down(&self, kind: StyleKind, id: usize) -> Option<u32> {
+        let text = self.raw.get(&Self::key(kind, id, StyleAttribute::ColorDown))?;
+        u32::from_str_radix(text.trim_start_matches('#'), 16).ok()
     }
 
     /// Whether the script-wide object kind is switched off.
@@ -348,13 +357,19 @@ impl StyleOverrides {
                 candle.display &= !(DISPLAY_PANE | DISPLAY_STATUS_LINE);
             }
             let body = self.color(StyleKind::Candle, candle.id);
+            let body_down = self.color_down(StyleKind::Candle, candle.id);
             let wick = self.color(StyleKind::CandleWick, candle.id);
             let border = self.color(StyleKind::CandleBorder, candle.id);
             let hide_wick = self.is_hidden(StyleKind::CandleWick, candle.id);
             let hide_border = self.is_hidden(StyleKind::CandleBorder, candle.id);
             for bar in candle.bars.iter_mut().flatten() {
                 if let Some(color) = body {
-                    bar.color = recolored_optional(bar.color, color);
+                    let chosen = if bar.close < bar.open {
+                        body_down.unwrap_or(color)
+                    } else {
+                        color
+                    };
+                    bar.color = recolored_optional(bar.color, chosen);
                 }
                 // A conventional bar is one colour: recolouring it recolours all of it.
                 let wick = if candle.bar_style { body } else { wick };

@@ -147,6 +147,8 @@ fn row_view(
     let revert_slot = slot(BUTTON_COLUMN);
     let eye_slot = slot(BUTTON_COLUMN);
     let color_slot = slot(COLOR_COLUMN);
+    let color_down_slot = slot(COLOR_COLUMN);
+    let has_color_down = row.kind == StyleKind::Candle;
     let style_slot = slot(STYLE_COLUMN);
     let width_slot = slot(WIDTH_COLUMN);
     let has_line_style = matches!(row.kind, StyleKind::Plot | StyleKind::Hline);
@@ -289,6 +291,41 @@ fn row_view(
                             row.output_id,
                             StyleAttribute::Color,
                             (rgba != default_color).then(|| StyleOverrides::hex(rgba)),
+                        ));
+                    }
+                });
+            },
+        );
+    }
+
+    if has_color_down {
+        place(
+            ui,
+            color_down_slot,
+            Layout::centered_and_justified(egui::Direction::LeftToRight),
+            &mut |ui| {
+                let down_default = row.default_color.unwrap_or(0);
+                let current = style
+                    .color_down(row.kind, row.output_id)
+                    .or_else(|| style.color(row.kind, row.output_id))
+                    .unwrap_or(down_default);
+                ui.add_enabled_ui(!hidden, |ui| {
+                    let picked = kit::color_well(
+                        ui,
+                        vec2(COLOR_COLUMN - 6.0, 22.0),
+                        "阴线颜色",
+                        current.to_be_bytes(),
+                        egui::color_picker::Alpha::OnlyBlend,
+                    );
+                    if let Some(color) = picked {
+                        let rgba = u32::from_be_bytes(color);
+                        next = Some(StyleOverrides::setting(
+                            overrides.clone(),
+                            row.kind,
+                            row.output_id,
+                            StyleAttribute::ColorDown,
+                            (rgba != down_default)
+                                .then(|| StyleOverrides::hex(rgba)),
                         ));
                     }
                 });
