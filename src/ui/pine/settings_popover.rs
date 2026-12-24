@@ -472,7 +472,7 @@ impl PineSettingsPopover {
             if self.page == Page::Inputs && self.has_inputs() {
                 switch_with_label(ui, &mut self.compact, tr_c!("script inputs", "Compact"));
             }
-            if !self.docked {
+            if !self.docked && self.page != Page::Style {
                 ui.add_space(8.0);
                 switch_with_label(
                     ui,
@@ -489,10 +489,17 @@ impl PineSettingsPopover {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if self.auto_apply {
+                if self.auto_apply && self.page != Page::Style {
                     // Everything is on the chart already: only the edit of this frame is left.
                     if kit::sheet_button(ui, tr!("Close"), true, true).clicked() {
                         outcome = self.applied();
+                    }
+                } else if self.page == Page::Style {
+                    if kit::sheet_button(ui, "确认", true, true).clicked() {
+                        outcome = self.applied();
+                    }
+                    if kit::sheet_button(ui, "取消", false, true).clicked() {
+                        outcome = Outcome::Cancel;
                     }
                 } else {
                     if kit::sheet_button(ui, tr!("Apply"), true, true).clicked() {
