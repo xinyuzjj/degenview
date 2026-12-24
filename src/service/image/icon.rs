@@ -254,18 +254,8 @@ fn has_no_artwork(source: DataSource, ticker: &str) -> bool {
 
 /// The artwork for a market and whether a step *failed* on the way (so the miss is not final).
 fn resolve(source: DataSource, ticker: &str, base: &str) -> (Option<String>, bool) {
-    // A Polymarket token names its own artwork; Kalshi has none.
-    if source == DataSource::Polymarket {
-        return match crate::service::wiring::venues()
-            .polymarket
-            .artwork_for_token(ticker)
-        {
-            Ok(url) => (url, false),
-            Err(()) => (None, true),
-        };
-    }
-    // The other prediction markets have no coin behind them, a CoinMarketCap card is an index, and
-    // a formula is no one asset.
+    // Prediction markets have no coin behind them, a CoinMarketCap card is an index, and a
+    // formula is no one asset.
     if source.is_prediction_market()
         || matches!(source, DataSource::CoinMarketCap | DataSource::Formula)
     {

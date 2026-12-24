@@ -52,10 +52,9 @@ fn source(source: DataSource) -> ImageSource<'static> {
         }
         // No provider's: the app's own mark.
         DataSource::Formula => egui::include_image!("../../../assets/source_logos/formula.svg"),
-        DataSource::Polymarket => {
-            egui::include_image!("../../../assets/source_logos/polymarket.png")
+        DataSource::Polymarket | DataSource::Kalshi => {
+            egui::include_image!("../../../assets/source_logos/custom.svg")
         }
-        DataSource::Kalshi => egui::include_image!("../../../assets/source_logos/kalshi.png"),
         DataSource::CoinMarketCap => {
             egui::include_image!("../../../assets/source_logos/coinmarketcap.svg")
         }

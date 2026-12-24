@@ -16,7 +16,7 @@ pub mod exchange;
 pub mod flows;
 pub mod info;
 pub mod options;
-pub(crate) mod prediction;
+pub(crate) mod removed;
 pub mod quotes;
 pub mod search;
 pub mod socket;

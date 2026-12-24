@@ -14,7 +14,7 @@ use DataSource::{
     Alpaca, Binance, BingX, Biquote, Bitget, Bitpanda, Bitstamp, Bitvavo, Bybit, CoinGecko,
     CoinMarketCap, Coinbase, CryptoCap, Custom, Deriv, DexScreener, Formula, Gate, Hyperliquid,
     Ibkr, Kalshi, Kraken, KuCoin, MetaTrader, Mexc, Moex, Oanda, Okx, Polymarket, Robinhood,
-    Tiingo, TwelveData, Vci, Yahoo,
+    Tencent, Tiingo, TwelveData, Vci, Yahoo,
 };
 use degenview_market_core::exchange::{Exchange, ExchangeMarket, Market};
 use degenview_market_core::{DataSource, Listing, Timeframe};
@@ -229,9 +229,10 @@ fn each_venue_carries_as_many_markets_a_request_as_its_api_takes() {
         (Deriv, Some(50)),
         (Vci, Some(500)),
         (Moex, Some(100)),
+        (Tencent, Some(1)),
         (CryptoCap, Some(usize::MAX)),
-        (Polymarket, Some(100)),
-        (Kalshi, Some(100)),
+        (Polymarket, None),
+        (Kalshi, None),
         (CoinMarketCap, None),
         (Formula, Some(usize::MAX)),
         // Nothing is requested, so nothing is batched.
@@ -246,13 +247,16 @@ fn each_venue_carries_as_many_markets_a_request_as_its_api_takes() {
 }
 
 #[test]
-fn every_venue_has_prices_for_a_watchlist_but_coinmarketcap() {
-    assert_eq!(having(|venue| venue.quotes().is_none()), [CoinMarketCap]);
+fn every_venue_has_prices_for_a_watchlist_but_the_removed_and_coinmarketcap() {
+    assert_eq!(
+        having(|venue| venue.quotes().is_none()),
+        [CoinMarketCap, Polymarket, Kalshi]
+    );
 }
 
 #[test]
-fn only_polymarket_ranks_its_busiest_markets() {
-    assert_eq!(having(|venue| venue.trending().is_some()), [Polymarket]);
+fn the_removed_prediction_venues_rank_nothing() {
+    assert_eq!(having(|venue| venue.trending().is_some()), []);
     assert_eq!(
         having(|venue| venue.option_chains().is_some()),
         [Alpaca, Yahoo]

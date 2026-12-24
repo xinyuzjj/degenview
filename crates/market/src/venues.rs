@@ -20,7 +20,6 @@ use super::formula::Formula;
 use super::gateio::Gate;
 use super::hyperliquid::Hyperliquid;
 use super::ibkr::Ibkr;
-use super::kalshi::Kalshi;
 use super::kraken::Kraken;
 use super::kucoin::KuCoin;
 use super::metatrader::MetaTrader;
@@ -28,7 +27,6 @@ use super::mexc::Mexc;
 use super::moex::Moex;
 use super::oanda::Oanda;
 use super::okx::Okx;
-use super::polymarket::Polymarket;
 use super::ports::context::MarketContext;
 use super::robinhood::Robinhood;
 use super::tencent::Tencent;
@@ -63,7 +61,7 @@ pub struct Venues {
     pub gate: Gate,
     pub hyperliquid: Hyperliquid,
     pub ibkr: Ibkr,
-    pub kalshi: Kalshi,
+    pub kalshi: crate::venue::removed::Removed,
     pub kraken: Kraken,
     pub kucoin: KuCoin,
     pub mexc: Mexc,
@@ -75,7 +73,7 @@ pub struct Venues {
     pub twelvedata: TwelveData,
     pub vci: Vci,
     pub okx: Okx,
-    pub polymarket: Polymarket,
+    pub polymarket: crate::venue::removed::Removed,
     pub yahoo: Yahoo,
 }
 
@@ -105,7 +103,7 @@ impl Venues {
             gate: Gate::new(context),
             hyperliquid: Hyperliquid::new(context),
             ibkr: Ibkr::new(context),
-            kalshi: Kalshi::new(context),
+            kalshi: crate::venue::removed::Removed::KALSHI,
             kraken: Kraken::new(context),
             kucoin: KuCoin::new(context),
             mexc: Mexc::new(context),
@@ -117,7 +115,7 @@ impl Venues {
             twelvedata: TwelveData::new(context),
             vci: Vci::new(context),
             okx: Okx::new(context),
-            polymarket: Polymarket::new(context),
+            polymarket: crate::venue::removed::Removed::POLYMARKET,
             yahoo: Yahoo::new(context),
         }
     }
