@@ -43,7 +43,7 @@ const RELATED_LIMIT: usize = 6;
 
 /// The markets the picker lists, in the order the providers are asked (and so the order exchanges
 /// that list the same market appear in).
-pub const PROVIDERS: [DataSource; 29] = [
+pub const PROVIDERS: [DataSource; 30] = [
     DataSource::Binance,
     DataSource::Coinbase,
     DataSource::Okx,
@@ -71,6 +71,7 @@ pub const PROVIDERS: [DataSource; 29] = [
     DataSource::Ibkr,
     DataSource::Vci,
     DataSource::Moex,
+    DataSource::Tencent,
     // Tiingo's free plan serves every country; Oanda only the ones it opens accounts in.
     DataSource::Tiingo,
     DataSource::Oanda,
@@ -107,6 +108,10 @@ pub enum Scope {
     All,
     /// The shares of US companies; the funds are on their own tab.
     Stocks,
+    /// Mainland China's A shares, from Tencent (腾讯).
+    ChinaStocks,
+    /// Mainland China's futures, from Sina's futures feed inside the Tencent source.
+    ChinaFutures,
     /// The exchange-traded funds of Alpaca and Yahoo (`SearchResult::etf`).
     Etfs,
     /// Stock market indices: Yahoo's, biquote's, and Oanda's and Tiingo's CFDs on them; and the
@@ -129,16 +134,18 @@ pub enum Scope {
 }
 
 impl Scope {
-    pub const TABS: [Self; 11] = [
+    /// Prediction markets are blocked in this fork: their tab is not offered.
+    pub const TABS: [Self; 12] = [
         Self::All,
         Self::Stocks,
+        Self::ChinaStocks,
+        Self::ChinaFutures,
         Self::Etfs,
         Self::Indices,
         Self::Crypto,
         Self::Forex,
         Self::Futures,
         Self::Options,
-        Self::Predictions,
         Self::Dashboards,
         Self::Watchlists,
     ];
@@ -147,6 +154,8 @@ impl Scope {
         match self {
             Self::All => tr!("All"),
             Self::Stocks => tr!("Stocks"),
+            Self::ChinaStocks => "A股",
+            Self::ChinaFutures => "A股期货",
             Self::Etfs => tr!("ETFs"),
             Self::Indices => tr!("Indices"),
             Self::Crypto => tr!("Crypto"),
@@ -160,6 +169,11 @@ impl Scope {
     }
 
     pub fn includes(self, source: DataSource) -> bool {
+        // Prediction markets (Polymarket, Kalshi) are blocked in this fork: no tab or search
+        // reaches them.
+        if PREDICTION_PROVIDERS.contains(&source) {
+            return false;
+        }
         // biquote lists every kind of market but futures; [`Self::shows`] sorts them.
         if source == DataSource::Biquote {
             return !matches!(
@@ -186,10 +200,12 @@ impl Scope {
         match self {
             Self::All | Self::Watchlists => opens_as_market(source),
             Self::Stocks => source.lists_stocks(),
+            Self::ChinaStocks | Self::ChinaFutures => source == DataSource::Tencent,
             Self::Etfs => source.trades_us_session(),
             Self::Indices => {
                 source == DataSource::Yahoo
                     || source == DataSource::Vci
+                    || source == DataSource::Tencent
                     || source.is_forex()
                     || source == DataSource::CryptoCap
                     || source == DataSource::Deriv
@@ -218,6 +234,8 @@ impl Scope {
             return match self {
                 Self::All | Self::Watchlists => true,
                 Self::Stocks => class == Class::Stock && !result.etf,
+                Self::ChinaStocks => class == Class::Stock && !result.etf,
+                Self::ChinaFutures => class == Class::Forex,
                 Self::Etfs => class == Class::Stock && result.etf,
                 Self::Indices => class == Class::Index,
                 Self::Crypto => class == Class::Crypto,
@@ -234,13 +252,17 @@ impl Scope {
                 Self::Crypto => kind == Kind::Crypto,
                 Self::Forex => matches!(kind, Kind::Forex | Kind::Commodity),
                 Self::Futures => kind == Kind::Future,
-                Self::Options | Self::Predictions | Self::Dashboards => false,
+                Self::ChinaStocks | Self::ChinaFutures | Self::Options | Self::Predictions
+                | Self::Dashboards => false,
             };
         }
         self.includes(result.source)
             && match self {
                 Self::Indices => result.source.is_index(&result.full_symbol),
-                Self::Stocks => result.source.is_stock(&result.full_symbol) && !result.etf,
+                Self::Stocks | Self::ChinaStocks => {
+                    result.source.is_stock(&result.full_symbol) && !result.etf
+                }
+                Self::ChinaFutures => false,
                 Self::Etfs => result.source.is_stock(&result.full_symbol) && result.etf,
                 // What the Options tab searches for is what a contract is on: a share or a fund.
                 Self::Options => result.source.is_us_stock(&result.full_symbol),
@@ -299,7 +321,6 @@ impl Scope {
     pub fn venues(self) -> Vec<DataSource> {
         PROVIDERS
             .into_iter()
-            .chain(PREDICTION_PROVIDERS)
             .filter(|source| self.includes(*source) && offered(*source))
             .collect()
     }
@@ -313,6 +334,8 @@ impl Scope {
             Self::Watchlists => tr!("Filter your watchlists"),
             Self::All
             | Self::Stocks
+            | Self::ChinaStocks
+            | Self::ChinaFutures
             | Self::Etfs
             | Self::Indices
             | Self::Crypto
@@ -320,6 +343,89 @@ impl Scope {
             | Self::Futures => tr!("Search symbol…"),
         }
     }
+}
+
+/// The A-share board shown in the 「A股」 tab before anything is typed: the headline indices and a
+/// handful of the largest listed companies, all from Tencent.
+pub fn china_stocks() -> Vec<SearchResult> {
+    const LIST: [(&str, &str); 28] = [
+        ("sh000001", "上证指数"),
+        ("sz399001", "深证成指"),
+        ("sz399006", "创业板指"),
+        ("sh000300", "沪深300"),
+        ("sh000688", "科创50"),
+        ("sh600519", "贵州茅台"),
+        ("sh601318", "中国平安"),
+        ("sh600036", "招商银行"),
+        ("sh600030", "中信证券"),
+        ("sh601398", "工商银行"),
+        ("sh601857", "中国石油"),
+        ("sh600028", "中国石化"),
+        ("sh600900", "长江电力"),
+        ("sh601988", "中国银行"),
+        ("sh601288", "农业银行"),
+        ("sh600276", "恒瑞医药"),
+        ("sh600887", "伊利股份"),
+        ("sh601012", "隆基绿能"),
+        ("sh688981", "中芯国际"),
+        ("sz000001", "平安银行"),
+        ("sz000002", "万科A"),
+        ("sz000333", "美的集团"),
+        ("sz000651", "格力电器"),
+        ("sz000858", "五粮液"),
+        ("sz002594", "比亚迪"),
+        ("sz300750", "宁德时代"),
+        ("sz300059", "东方财富"),
+        ("sz002475", "立讯精密"),
+    ];
+    LIST.iter()
+        .map(|(code, name)| {
+            SearchResult::new(
+                DataSource::Tencent,
+                format!("{} — {name}", &code[2..]),
+                *code,
+            )
+        })
+        .collect()
+}
+
+/// The continuous futures contracts shown in the 「A股期货」 tab before anything is typed.
+pub fn china_futures() -> Vec<SearchResult> {
+    const LIST: [(&str, &str); 24] = [
+        ("rb0", "螺纹钢连续"),
+        ("hc0", "热轧卷板连续"),
+        ("i0", "铁矿石连续"),
+        ("j0", "焦炭连续"),
+        ("jm0", "焦煤连续"),
+        ("au0", "黄金连续"),
+        ("ag0", "白银连续"),
+        ("cu0", "沪铜连续"),
+        ("al0", "沪铝连续"),
+        ("zn0", "沪锌连续"),
+        ("ni0", "沪镍连续"),
+        ("sn0", "沪锡连续"),
+        ("sc0", "原油连续"),
+        ("fu0", "燃料油连续"),
+        ("ru0", "橡胶连续"),
+        ("sp0", "纸浆连续"),
+        ("m0", "豆粕连续"),
+        ("y0", "豆油连续"),
+        ("p0", "棕榈油连续"),
+        ("c0", "玉米连续"),
+        ("sr0", "白糖连续"),
+        ("cf0", "棉花连续"),
+        ("ta0", "PTA连续"),
+        ("fg0", "玻璃连续"),
+    ];
+    LIST.iter()
+        .map(|(code, name)| {
+            SearchResult::new(
+                DataSource::Tencent,
+                format!("{} — {name}", code.to_ascii_uppercase()),
+                *code,
+            )
+        })
+        .collect()
 }
 
 /// Every index Yahoo charts here: what the Indices tab lists before anything is typed.
@@ -531,6 +637,7 @@ pub fn venue_group(source: DataSource) -> &'static str {
         | DataSource::Ibkr
         | DataSource::Vci
         | DataSource::Moex
+        | DataSource::Tencent
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::TwelveData

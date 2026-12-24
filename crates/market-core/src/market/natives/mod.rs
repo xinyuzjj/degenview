@@ -424,6 +424,17 @@ const YAHOO_OPTION: [Timeframe; 2] = [minutes(1), Timeframe::DAY_1];
 /// they fold on [`Grid::Zoned`] (a whole-hour offset with no clock changes to model).
 const VCI: [Timeframe; 3] = [minutes(1), hours(1), Timeframe::DAY_1];
 
+/// Tencent's candle intervals: a minute, five, fifteen, thirty and sixty, and a day, cut on the
+/// Beijing clock.
+const TENCENT: [Timeframe; 6] = [
+    minutes(1),
+    minutes(5),
+    minutes(15),
+    minutes(30),
+    hours(1),
+    Timeframe::DAY_1,
+];
+
 /// The Moscow Exchange's candle intervals (`interval=` 1, 10, 60, 24, 7, 31 and 4): a minute, ten
 /// minutes, an hour, a day, a week (from Monday), a calendar month and a calendar quarter, all cut
 /// on the Moscow clock, so they fold on [`Grid::Zoned`].
@@ -544,6 +555,7 @@ impl DataSource {
             Self::Ibkr => &IBKR,
             Self::Vci => &VCI,
             Self::Moex => &MOEX,
+            Self::Tencent => &TENCENT,
             Self::Oanda => &OANDA,
             Self::Tiingo => &TIINGO,
             Self::TwelveData => &TWELVE_DATA,
@@ -726,6 +738,7 @@ impl DataSource {
             }
             Self::Vci => Some(&schedule::VIETNAM),
             Self::Moex => Some(&schedule::MOEX),
+            Self::Tencent => Some(&schedule::CHINA),
             _ => None,
         }
     }
@@ -845,6 +858,7 @@ impl DataSource {
             | Self::MetaTrader
             | Self::Deriv
             | Self::Vci
+            | Self::Tencent
             | Self::CryptoCap
             | Self::Polymarket
             | Self::Kalshi
@@ -865,6 +879,7 @@ impl DataSource {
             Self::Alpaca | Self::Yahoo | Self::Ibkr => Grid::UsEquities,
             Self::Vci => Grid::Zoned(&crate::market::bucket::VIETNAM_ZONE),
             Self::Moex => Grid::Zoned(&crate::market::bucket::MOSCOW_ZONE),
+            Self::Tencent => Grid::Zoned(&crate::market::bucket::CHINA_ZONE),
             Self::Tiingo => Grid::Forex,
             _ => Grid::Utc,
         }
@@ -1095,6 +1110,7 @@ impl DataSource {
             | Self::Ibkr
             | Self::Vci
             | Self::Moex
+            | Self::Tencent
             | Self::Oanda
             | Self::Tiingo
             | Self::TwelveData

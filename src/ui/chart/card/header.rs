@@ -228,8 +228,27 @@ impl ChartCard {
                             })
                             .inner;
                         controls.push(name_response.rect);
-                        if name_response.settings_tip(source, self.preview).clicked() {
-                            action.settings_requested = source != DataSource::CoinMarketCap;
+                        if self.preview {
+                            if name_response.settings_tip(source, self.preview).clicked() {
+                                action.settings_requested = source != DataSource::CoinMarketCap;
+                            }
+                        } else {
+                            // The name offers another market or another timeframe for this chart.
+                            let name_response = name_response
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(tr!("Change symbol, timeframe and chart type"));
+                            if let Some(pick) = super::title_menu::show(
+                                &name_response,
+                                self.timeframe,
+                                source,
+                                &self.title_favorites,
+                            ) {
+                                action.pick_symbol_requested |= pick.symbol;
+                                if pick.market.is_some() {
+                                    action.pick_market = pick.market;
+                                }
+                                action.pick_timeframe = pick.timeframe.or(action.pick_timeframe);
+                            }
                         }
                         if let Some(context) = context {
                             ui.label(

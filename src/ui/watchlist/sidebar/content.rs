@@ -87,7 +87,6 @@ pub(super) fn content(
                             display: &list.display,
                             flags: input.flags,
                             quote: input.quote,
-                            trend: input.trends.get(&item.instrument.key()),
                             selected,
                             dragged,
                             divider: previous_symbol_unlit,

@@ -488,9 +488,10 @@ pub(super) fn pane_labels(
     shown: &[Kline],
     plot_height: f32,
     slot: f32,
+    zoom: &VerticalViewport,
     style: &CanvasStyle,
 ) -> Vec<(f64, String, bool)> {
-    let (low, high) = pane_range(pine, visible, shown, plot_height, slot);
+    let (low, high) = pane_view_range(pine, visible, shown, plot_height, slot, zoom);
     let y = |value: f64| (f64::from(plot_height) * (high - value) / (high - low)) as f32;
     // A pane is short: it keeps at least two labels, closer together if it must.
     let mut gap = style.price_label_gap();
@@ -578,6 +579,21 @@ fn pane_range(
     (low - total * below, high + total * above)
 }
 
+/// The pane's range as its own vertical viewport shows it: the automatic range, stretched or
+/// placed by what the user did to the pane's value axis.
+fn pane_view_range(
+    pine: &VisualOutput,
+    visible: VisibleBars,
+    shown: &[Kline],
+    height: f32,
+    slot: f32,
+    zoom: &VerticalViewport,
+) -> (f64, f64) {
+    let (low, high) = pane_range(pine, visible, shown, height, slot);
+    let range = zoom.resolve(PriceRange::new(low, high), false);
+    (range.minimum, range.maximum)
+}
+
 /// The value scale of a script pane, fitted to what the script draws over the `visible` bars.
 pub(super) fn pane_scale(
     pine: &VisualOutput,
@@ -585,8 +601,9 @@ pub(super) fn pane_scale(
     shown: &[Kline],
     plot: Rect,
     slot: f32,
+    zoom: &VerticalViewport,
 ) -> PriceScale {
-    let (low, high) = pane_range(pine, visible, shown, plot.height(), slot);
+    let (low, high) = pane_view_range(pine, visible, shown, plot.height(), slot, zoom);
     PriceScale::linear(low, high, plot.top(), plot.height())
 }
 
@@ -599,9 +616,10 @@ pub(super) fn readable_pane_scale(
     price_plot: Rect,
     pane: Rect,
     slot: f32,
+    zoom: &VerticalViewport,
 ) -> Option<PriceScale> {
     (shows_values(pane) && crate::ui::pine::geometry::pane_has_scale(pine, visible, shown))
-        .then(|| pane_scale(pine, visible, shown, pane_plot(price_plot, pane), slot))
+        .then(|| pane_scale(pine, visible, shown, pane_plot(price_plot, pane), slot, zoom))
 }
 
 /// A script pane a drawing can be made on or picked in: where its values are drawn and the scale
@@ -633,6 +651,7 @@ pub(super) fn pane_inputs(
     bars: &[Kline],
     view: &super::view::View,
     price_plot: Rect,
+    pane_vertical: &std::collections::HashMap<u64, VerticalViewport>,
 ) -> Vec<PaneInput> {
     let shown = &bars[view.start..view.end];
     pane_rects
@@ -640,6 +659,7 @@ pub(super) fn pane_inputs(
         .zip(outputs)
         .filter(|(_, (id, _))| *id != PREVIEW_INSTANCE)
         .filter_map(|(rect, (id, pine))| {
+            let zoom = pane_vertical.get(id).copied().unwrap_or_default();
             let scale = readable_pane_scale(
                 pine,
                 view.visible,
@@ -647,6 +667,7 @@ pub(super) fn pane_inputs(
                 price_plot,
                 *rect,
                 view.slot_width,
+                &zoom,
             )?;
             Some(PaneInput {
                 id: *id,
@@ -698,7 +719,7 @@ pub(super) fn pane_price_format(pine: &VisualOutput, scale: &PriceScale) -> Pric
 
 /// The own pane under the candles for `overlay=false` scripts, ported from `PineScriptPaneView`:
 /// a value axis fitted to the script's outputs, sharing the price chart's horizontal layout so
-/// bar slots line up with the candles above (the time axis stays up there). The pane takes the
+/// bar slots line up with the candles above. The pane takes the
 /// canvas' grid, scale text and separator like the price chart does, each with its own scale.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_script_pane(
@@ -708,6 +729,7 @@ pub(super) fn draw_script_pane(
     pine: &VisualOutput,
     shown: &[Kline],
     visible: VisibleBars,
+    zoom: &VerticalViewport,
     slot_width: f32,
     x_for_index: &dyn Fn(i64) -> f32,
     width_for: &dyn Fn(i64) -> f32,
@@ -721,9 +743,9 @@ pub(super) fn draw_script_pane(
     if plot.height() <= 1.0 {
         return DrawnPane::default();
     }
-    let scale = pane_scale(pine, visible, shown, plot, slot_width);
+    let scale = pane_scale(pine, visible, shown, plot, slot_width, zoom);
     let y_for = |value: f64| scale.y(value);
-    let labels = pane_labels(pine, visible, shown, plot.height(), slot_width, style);
+    let labels = pane_labels(pine, visible, shown, plot.height(), slot_width, zoom, style);
     if let Some(grid) = style.vertical_grid {
         for x in tick_xs {
             if *x >= plot.left() && *x <= plot.right() {

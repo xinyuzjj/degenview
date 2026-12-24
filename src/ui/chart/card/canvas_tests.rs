@@ -2923,7 +2923,8 @@ fn pane_heights(harness: &Harness) -> (chart::canvas::PaneHeights, f32) {
         .map(|instance| chart::canvas::PaneSpec::of(instance.id, instance.pane))
         .collect();
     let area = harness.card.body_rect;
-    let heights = chart::canvas::split_panes(area.height(), &specs, None, 0.0);
+    let dock = CanvasStyle::resolve(&harness.card.appearance.canvas).time_axis_height();
+    let heights = chart::canvas::split_panes(area.height() - dock, &specs, None, 0.0);
     let line = area.top() + heights.main;
     (heights, line)
 }
@@ -3085,12 +3086,13 @@ fn a_pane_squeezed_beside_a_maximized_one_shows_only_its_legend_row() {
     // The first maximized leaves the second a strip at the bottom of the chart.
     harness.pane_button(ids[0], PaneAction::ToggleMaximize);
     let (drawn, pointer) = harness.draw();
-    let bottom = pointer.rect.expect("chart").bottom();
+    let dock = CanvasStyle::resolve(&harness.card.appearance.canvas).time_axis_height();
+    let bottom = pointer.rect.expect("chart").bottom() - dock;
     let strip = bottom - COLLAPSED_PANE_HEIGHT;
     let names: Vec<&str> = drawn
         .texts
         .iter()
-        .filter(|(at, ..)| at.y > strip)
+        .filter(|(at, ..)| at.y > strip && at.y < bottom)
         .map(|(_, text, _)| text.as_str())
         .collect();
     // The row's values follow the name once the run is in.
@@ -3102,7 +3104,7 @@ fn a_pane_squeezed_beside_a_maximized_one_shows_only_its_legend_row() {
     let lines = drawn
         .paths
         .iter()
-        .filter(|path| path.iter().all(|point| point.y > strip))
+        .filter(|path| path.iter().all(|point| point.y > strip && point.y < bottom))
         .count();
     assert_eq!(lines, 0, "no series in the strip");
 }
@@ -3115,10 +3117,10 @@ fn a_maximized_pane_leaves_the_time_axis_and_a_vanished_one_restores_the_chart()
     let (drawn, pointer) = harness.draw();
     let rect = pointer.rect.expect("chart");
     assert!(
-        drawn.texts.iter().any(|(pos, text, _)| pos.y > rect.top()
-            && pos.y < rect.top() + 40.0
+        drawn.texts.iter().any(|(pos, text, _)| pos.y > rect.bottom() - 40.0
+            && pos.y < rect.bottom()
             && is_time_label(text)),
-        "the time axis stays, at the top"
+        "the time axis stays, at the bottom"
     );
     assert!(
         price_labels(&drawn)

@@ -22,6 +22,7 @@ mod custom;
 mod dashed;
 mod deriv;
 mod dexscreener;
+pub mod tencent;
 mod formula;
 mod gate;
 mod hyperliquid;
@@ -189,6 +190,7 @@ pub fn of(source: DataSource) -> &'static dyn SymbolGrammar {
         DataSource::Tiingo => &tiingo::Grammar,
         DataSource::TwelveData => &twelvedata::Grammar,
         DataSource::Vci => &vci::Grammar,
+        DataSource::Tencent => &tencent::Grammar,
     }
 }
 

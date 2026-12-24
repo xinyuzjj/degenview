@@ -119,6 +119,7 @@ pub fn source_id(source: DataSource) -> &'static str {
         DataSource::Deriv => "deriv",
         DataSource::Vci => "vci",
         DataSource::Moex => "moex",
+        DataSource::Tencent => "tencent",
         DataSource::CryptoCap => "cryptocap",
         DataSource::Polymarket => "polymarket",
         DataSource::Kalshi => "kalshi",

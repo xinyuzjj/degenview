@@ -44,7 +44,7 @@ pub(super) fn spot(at: Pos2, regions: &Regions, panes: &[Rect]) -> Option<Spot> 
         Region::Plot => Some(Spot::Plot),
         Region::PriceAxis => Some(Spot::PriceAxis),
         Region::TimeAxis => Some(Spot::TimeAxis),
-        Region::Pane => panes
+        Region::Pane | Region::PaneAxis => panes
             .iter()
             .position(|pane| pane.contains(at))
             .map(Spot::Pane),
@@ -247,18 +247,19 @@ mod tests {
     use eframe::egui::{pos2, vec2};
 
     fn regions() -> Regions {
-        let main = Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 320.0));
+        let plot = Rect::from_min_size(pos2(0.0, 0.0), vec2(440.0, 300.0));
         Regions {
-            plot: Rect::from_min_size(pos2(0.0, 0.0), vec2(440.0, 300.0)),
-            main,
+            plot,
+            main: Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 300.0)),
             chart: Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 420.0)),
+            time_axis: Rect::from_min_max(pos2(0.0, 400.0), pos2(440.0, 420.0)),
         }
     }
 
     fn panes() -> Vec<Rect> {
         vec![
-            Rect::from_min_size(pos2(0.0, 320.0), vec2(500.0, 50.0)),
-            Rect::from_min_size(pos2(0.0, 370.0), vec2(500.0, 50.0)),
+            Rect::from_min_size(pos2(0.0, 300.0), vec2(500.0, 50.0)),
+            Rect::from_min_size(pos2(0.0, 350.0), vec2(500.0, 50.0)),
         ]
     }
 
@@ -272,15 +273,19 @@ mod tests {
         );
         assert_eq!(
             spot(pos2(100.0, 310.0), &regions, &panes),
-            Some(Spot::TimeAxis)
+            Some(Spot::Pane(0))
         );
         assert_eq!(
             spot(pos2(100.0, 335.0), &regions, &panes),
             Some(Spot::Pane(0))
         );
         assert_eq!(
-            spot(pos2(100.0, 400.0), &regions, &panes),
+            spot(pos2(100.0, 370.0), &regions, &panes),
             Some(Spot::Pane(1))
+        );
+        assert_eq!(
+            spot(pos2(100.0, 405.0), &regions, &panes),
+            Some(Spot::TimeAxis)
         );
     }
 
@@ -296,7 +301,7 @@ mod tests {
     #[test]
     fn the_corner_and_the_outside_have_no_menu() {
         let (regions, panes) = (regions(), panes());
-        assert_eq!(spot(pos2(470.0, 310.0), &regions, &panes), None);
+        assert_eq!(spot(pos2(470.0, 410.0), &regions, &panes), None);
         assert_eq!(spot(pos2(900.0, 100.0), &regions, &panes), None);
     }
 }

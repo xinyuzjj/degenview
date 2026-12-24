@@ -3,7 +3,7 @@
 //! line up exactly (see `watchlist_style`), and each returns the `Response` the
 //! sidebar uses for clicks, drags and menus.
 
-use crate::i18n::{tr, tr_c, tr_n};
+use crate::i18n::{tr, tr_n};
 use crate::model::PriceFormat;
 use crate::model::watchlist;
 use crate::model::watchlist::layout::Flags;
@@ -14,15 +14,14 @@ use crate::model::watchlist::{
 };
 use crate::ui::accessibility;
 use crate::ui::icons::{self, Icon};
-use crate::ui::kit::{self, size, sparkline};
+use crate::ui::kit::{self, size};
 use crate::ui::theme;
 use crate::ui::watchlist::style::{
-    self as style, CHART_GAP, CHART_WIDTH, COLUMN_GAP, LEADING_INSET, LOGO_GAP, ROW_HEIGHT_COMPACT,
+    self as style, COLUMN_GAP, LEADING_INSET, LOGO_GAP, ROW_HEIGHT_COMPACT,
     ROW_HEIGHT_WITH_SUBTITLE, SCROLL_BAR, TRAILING_INSET,
 };
 use degenview_market_core::market::option::OptionContract;
 use degenview_market_core::market::quote::{ExtendedQuote, ExtendedSession};
-use degenview_market_core::market::trend::Trend;
 use degenview_market_core::{DataSource, InstrumentId};
 use eframe::egui::{
     self, Align2, Color32, FontId, Id, Pos2, Rect, Response, Sense, Stroke, Vec2, text::LayoutJob,
@@ -46,8 +45,10 @@ const EXTENDED_PART_GAP: f32 = 5.0;
 const EXTENDED_ICON: f32 = 10.0;
 /// How far around the small icon the pointer still counts as on it.
 const ICON_HOVER_SLACK: f32 = 3.0;
-/// Space above and below a row's sparkline.
-const CHART_VERTICAL_INSET: f32 = 12.0;
+/// How long a jump in the last price lights the price cell, and how bright it starts (out of
+/// 255), as TradingView flashes a value that changed.
+const FLASH_SECONDS: f64 = 0.6;
+const FLASH_ALPHA: f32 = 90.0;
 
 /// Text clipped to one line with an ellipsis, so a long name gives way to the values.
 fn fitted(
@@ -106,7 +107,9 @@ pub fn icon_base_symbol(item: &WatchlistInstrument) -> String {
         | DataSource::Ibkr
         | DataSource::CryptoCap
         | DataSource::Custom => symbol.to_uppercase(),
-        source @ (DataSource::Vci | DataSource::Moex) => source.display_symbol(symbol),
+        source @ (DataSource::Vci | DataSource::Moex | DataSource::Tencent) => {
+            source.display_symbol(symbol)
+        }
         DataSource::CoinMarketCap => "CMC".to_owned(),
         source @ DataSource::Formula => source.display_symbol(symbol),
     }
@@ -221,6 +224,45 @@ pub fn subtitle(item: &WatchlistInstrument, display: WatchlistSymbolDisplay) -> 
     }
 }
 
+/// The last price a row showed and when it last moved, so a jump can be lit.
+#[derive(Clone, Copy)]
+struct PriceFlash {
+    last: f64,
+    at: f64,
+    up: bool,
+}
+
+/// A jump in `instrument`'s shown last price that is still fading: whether it went up and how
+/// far it has faded, 0 just lit to 1 dark. The first price a row shows is not a jump.
+fn price_flash(
+    ui: &egui::Ui,
+    instrument: &InstrumentId,
+    quote: Option<&WatchlistQuote>,
+) -> Option<(bool, f32)> {
+    let last = quote?.shown().last?;
+    let now = ui.input(|input| input.time);
+    let id = Id::unique(("watchlist-price-flash", instrument));
+    let flash = ui.ctx().data_mut(|data| match data.get_temp::<PriceFlash>(id) {
+        Some(flash) if flash.last == last => Some(flash),
+        previous => {
+            let next = PriceFlash {
+                last,
+                // The first price seen is no jump: it starts already dark.
+                at: if previous.is_some() {
+                    now
+                } else {
+                    now - FLASH_SECONDS
+                },
+                up: previous.is_some_and(|flash| last > flash.last),
+            };
+            data.insert_temp(id, next);
+            previous.map(|_| next)
+        }
+    })?;
+    let faded = ((now - flash.at) / FLASH_SECONDS) as f32;
+    (faded < 1.0).then_some((flash.up, faded.max(0.0)))
+}
+
 fn direction_color(direction: Direction, flat: Color32) -> Color32 {
     match direction {
         Direction::Up => theme::up(),
@@ -306,7 +348,7 @@ pub fn column_header(
     ) {
         clicked = Some(key);
     }
-    let (edges, values_left) = column_edges(display, rect.right() - TRAILING_INSET);
+    let (edges, _) = column_edges(display, rect.right() - TRAILING_INSET);
     for (column, right) in edges {
         if let Some(key) = paint_title(
             ui,
@@ -319,17 +361,6 @@ pub fn column_header(
             clicked = Some(key);
         }
     }
-    if display.shows_chart {
-        paint_title(
-            ui,
-            "chart",
-            // The sparkline draws one month: "1M" is how English abbreviates that.
-            tr_c!("sparkline column", "1M"),
-            None,
-            Align2::RIGHT_CENTER,
-            values_left,
-        );
-    }
     clicked
 }
 
@@ -339,8 +370,6 @@ pub struct RowStyle<'a> {
     pub display: &'a WatchlistDisplaySettings,
     pub flags: &'a Flags,
     pub quote: QuoteLookup<'a>,
-    /// The market's month of closes; `None` while it loads.
-    pub trend: Option<&'a Trend>,
     pub selected: bool,
     /// The row being dragged is drawn quieter.
     pub dragged: bool,
@@ -444,8 +473,28 @@ pub fn instrument_row(ui: &mut egui::Ui, item: &WatchlistInstrument, row: &RowSt
         row.display.shows_description && !row.display.columns.contains(&WatchlistColumn::Change);
     let (edges, values_left) = column_edges(row.display, rect.right() - TRAILING_INSET);
     let mut warning = None;
+    let flash = price_flash(ui, &item.instrument, quote);
     for &(column, right) in &edges {
         let column_width = style::column_width(column);
+        // A price that just moved lights its cell for a moment and fades, as TradingView does.
+        if column == WatchlistColumn::Last
+            && let Some((up, faded)) = flash
+        {
+            let alpha = ((1.0 - faded) * (1.0 - faded) * FLASH_ALPHA).round() as u8;
+            if alpha > 0 {
+                let tone = if up { theme::up() } else { theme::down() };
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        Pos2::new(right - column_width, body.top() + 2.0),
+                        Pos2::new(right, body.bottom() - 2.0),
+                    ),
+                    4.0,
+                    theme::with_alpha_byte(tone, alpha),
+                );
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(16));
+            }
+        }
         let (text, color) = match column {
             WatchlistColumn::Last => {
                 if quote.is_some_and(|quote| quote.last.is_none() && quote.note.is_some()) {
@@ -529,14 +578,8 @@ pub fn instrument_row(ui: &mut egui::Ui, item: &WatchlistInstrument, row: &RowSt
         );
     }
 
-    // The month's sparkline sits left of the values; a portfolio card has none.
-    let mut name_right = values_left;
-    if let Some(chart) = chart_rect(row.display, body, values_left) {
-        if item.card.is_none() {
-            sparkline::paint_trail(&painter.with_clip_rect(rect), chart, row.trend);
-        }
-        name_right = chart.left() - CHART_GAP;
-    }
+    // The name fills what the value columns leave.
+    let name_right = values_left;
 
     // Name and subtitle fill what is left.
     let name_left = logo.right() + LOGO_GAP;
@@ -762,18 +805,6 @@ fn column_edges(
         })
         .collect();
     (edges, x)
-}
-
-/// The month's sparkline in `row`, ending where the value columns leave off; `None` when the
-/// list hides it.
-fn chart_rect(display: &WatchlistDisplaySettings, row: Rect, values_left: f32) -> Option<Rect> {
-    display.shows_chart.then(|| {
-        let height = (row.height() - 2.0 * CHART_VERTICAL_INSET).max(8.0);
-        Rect::from_min_max(
-            Pos2::new(values_left - CHART_WIDTH, row.center().y - height / 2.0),
-            Pos2::new(values_left, row.center().y + height / 2.0),
-        )
-    })
 }
 
 /// The coin artwork, or a monogram while it resolves (or when there is none).
@@ -1173,7 +1204,6 @@ mod tests {
                 display,
                 flags: &flags,
                 quote: &lookup,
-                trend: None,
                 selected: false,
                 dragged: false,
                 divider: false,
@@ -1183,6 +1213,66 @@ mod tests {
         output.textures_delta.clear();
         let shapes = output.shapes.into_iter().map(|clipped| clipped.shape);
         (height, shapes.collect())
+    }
+
+    #[test]
+    fn a_price_that_moves_lights_its_cell_and_fades() {
+        let stock = item(DataSource::Alpaca, "AAPL", "Apple Inc.", "AAPL");
+        let display = WatchlistDisplaySettings::default();
+        let flags = Flags::default();
+        let ctx = egui::Context::default();
+        let paint = |quote: &WatchlistQuote, time: f64| -> Vec<(Color32, Rect)> {
+            let lookup = |_: &InstrumentId| Some(quote.clone());
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(420.0, 200.0))),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let style = RowStyle {
+                    display: &display,
+                    flags: &flags,
+                    quote: &lookup,
+                    selected: false,
+                    dragged: false,
+                    divider: false,
+                };
+                instrument_row(ui, &stock, &style);
+            });
+            output.textures_delta.clear();
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|clipped| match clipped.shape {
+                    egui::Shape::Rect(rect) if rect.fill.a() > 0 => Some((rect.fill, rect.rect)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut quote = WatchlistQuote::default();
+        quote.last = Some(100.0);
+        quote.change = Some(1.0);
+        quote.change_percent = Some(1.0);
+        // The first price a row shows is not a jump.
+        assert!(paint(&quote, 0.0).is_empty());
+        assert!(paint(&quote, 0.1).is_empty());
+        // A jump lights the price cell in the direction it moved.
+        quote.last = Some(101.0);
+        let lit = paint(&quote, 1.0);
+        assert!(
+            lit.iter()
+                .any(|(fill, _)| *fill == theme::with_alpha_byte(theme::up(), FLASH_ALPHA as u8)),
+            "{lit:?}"
+        );
+        // It fades out.
+        assert!(paint(&quote, 1.0 + FLASH_SECONDS + 0.05).is_empty());
+        quote.last = Some(99.0);
+        let down = paint(&quote, 2.0);
+        assert!(
+            down.iter()
+                .any(|(fill, _)| *fill == theme::with_alpha_byte(theme::down(), FLASH_ALPHA as u8)),
+            "{down:?}"
+        );
     }
 
     fn pre_market() -> WatchlistQuote {
@@ -1283,8 +1373,7 @@ mod tests {
                     display: &display,
                     flags: &flags,
                     quote: &lookup,
-                    trend: None,
-                    selected: false,
+                        selected: false,
                     dragged: false,
                     divider: false,
                 };
@@ -1355,8 +1444,7 @@ mod tests {
                     display: &display,
                     flags: &flags,
                     quote: &lookup,
-                    trend: None,
-                    selected: false,
+                        selected: false,
                     dragged: false,
                     divider: false,
                 };

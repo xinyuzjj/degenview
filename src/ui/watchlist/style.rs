@@ -22,10 +22,6 @@ pub const LOGO_SIZE_COMPACT: f32 = 20.0;
 pub const LOGO_GAP: f32 = 8.0;
 /// Spacing between the value columns.
 pub const COLUMN_GAP: f32 = 6.0;
-/// The month's sparkline, left of the value columns.
-pub const CHART_WIDTH: f32 = 64.0;
-/// Space the name keeps clear before the sparkline.
-pub const CHART_GAP: f32 = 12.0;
 
 pub fn logo_size(display: &WatchlistDisplaySettings) -> f32 {
     if display.shows_description {
@@ -65,27 +61,14 @@ pub fn scroll_bars(ui: &mut Ui) {
     bars.bar_inner_margin = SCROLL_BAR - BAR_WIDTH - BAR_OUTER;
 }
 
-/// The narrowest the panel can be and still show every column, the chart when it is on, and
-/// room for a name.
+/// The narrowest the panel can be and still show every column and room for a name.
 pub fn minimum_panel_width(display: &WatchlistDisplaySettings) -> f32 {
     let values: f32 = display
         .columns
         .iter()
         .map(|column| column_width(*column) + COLUMN_GAP)
         .sum();
-    let chart = if display.shows_chart {
-        CHART_WIDTH + CHART_GAP
-    } else {
-        0.0
-    };
-    LEADING_INSET
-        + logo_size(display)
-        + LOGO_GAP
-        + MIN_NAME_WIDTH
-        + chart
-        + values
-        + TRAILING_INSET
-        + SCROLL_BAR
+    LEADING_INSET + logo_size(display) + LOGO_GAP + MIN_NAME_WIDTH + values + TRAILING_INSET + SCROLL_BAR
 }
 
 pub fn flag_color(flag: WatchlistFlag) -> Color32 {
@@ -155,17 +138,6 @@ mod tests {
         assert_eq!(
             minimum_panel_width(&three) - minimum_panel_width(&two),
             column_width(WatchlistColumn::Volume) + COLUMN_GAP
-        );
-    }
-
-    #[test]
-    fn panel_minimum_makes_room_for_the_chart() {
-        let with_chart = WatchlistDisplaySettings::default();
-        let mut without = with_chart.clone();
-        without.shows_chart = false;
-        assert_eq!(
-            minimum_panel_width(&with_chart) - minimum_panel_width(&without),
-            CHART_WIDTH + CHART_GAP
         );
     }
 }

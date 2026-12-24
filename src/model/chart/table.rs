@@ -304,7 +304,7 @@ mod tests {
         let price = PriceFormat::AUTO;
         assert_eq!(feed.cell(2, Column::Time, price), "1970-01-01 00:02");
         assert_eq!(feed.cell(2, Column::Close, price), "102.00");
-        assert_eq!(feed.cell(2, Column::Volume, price), "1.5K");
+        assert_eq!(feed.cell(2, Column::Volume, price), "1500");
         assert_eq!(feed.cell(2, Column::Extra(0), price), "100.50");
         assert_eq!(feed.cell(2, Column::Extra(1), price), "55.46");
         assert_eq!(feed.cell(2, Column::Extra(2), price), "Bullish");

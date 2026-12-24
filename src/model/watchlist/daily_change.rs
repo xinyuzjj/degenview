@@ -20,9 +20,10 @@ const HOUR_MS: i64 = 3_600_000;
 #[serde(rename_all = "snake_case")]
 pub enum DailyChange {
     /// The price 24 hours ago, as the exchange's own ticker gives it.
-    #[default]
     Rolling24h,
-    /// The previous daily close, as TradingView lists crypto and forex.
+    /// The previous daily close, as TradingView lists crypto and forex: a crypto market's day
+    /// opens at 00:00 UTC (08:00 in China), and the change is measured from its open. The default.
+    #[default]
     PreviousClose,
 }
 
@@ -64,7 +65,7 @@ impl DailyChange {
     }
 }
 
-static PREVIOUS_CLOSE: AtomicBool = AtomicBool::new(false);
+static PREVIOUS_CLOSE: AtomicBool = AtomicBool::new(true);
 
 /// The choice in force, set at startup and when the Settings page changes it.
 pub fn active() -> DailyChange {

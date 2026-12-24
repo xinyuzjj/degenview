@@ -46,6 +46,7 @@ pub mod ports;
 pub mod retry;
 mod robinhood;
 pub mod tiingo;
+mod tencent;
 mod twelvedata;
 pub mod url;
 mod vci;

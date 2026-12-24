@@ -71,7 +71,7 @@ fn a_built_in_reads_the_bar_it_is_asked_for() {
     assert_eq!(
         volume.values,
         [Value {
-            text: "1.5K".to_owned(),
+            text: "1500".to_owned(),
             ink: Ink::Down
         }]
     );

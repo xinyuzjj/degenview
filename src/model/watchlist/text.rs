@@ -467,6 +467,21 @@ fn instrument_from(token: &str, us_stocks: DataSource) -> Result<WatchlistInstru
             }
             Ok(item(source, &symbol, &symbol, &symbol))
         }
+        DataSource::Tencent => {
+            let symbol = source.display_symbol(&rest);
+            let share = symbol.len() == 8
+                && (symbol.starts_with("sh") || symbol.starts_with("sz") || symbol.starts_with("bj"))
+                && symbol[2..].chars().all(|c| c.is_ascii_digit());
+            let future = !symbol.is_empty()
+                && symbol.len() <= 10
+                && symbol.chars().all(|c| c.is_ascii_alphanumeric());
+            if !share && !future {
+                return Err(
+                    "Tencent markets are written like sh600519, sz000001 or rb0".to_owned(),
+                );
+            }
+            Ok(item(source, &symbol, &symbol, &symbol))
+        }
         DataSource::Yahoo if rest.starts_with('^') => stock_index(&rest),
         DataSource::Yahoo if rest.contains('=') => yahoo_contract(&rest),
         DataSource::Alpaca | DataSource::Yahoo | DataSource::Ibkr => stock(source, &rest),

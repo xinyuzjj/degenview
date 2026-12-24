@@ -692,6 +692,8 @@ impl SymbolPicker {
             Scope::Options => return self.option_rows(listing),
             Scope::All
             | Scope::Stocks
+            | Scope::ChinaStocks
+            | Scope::ChinaFutures
             | Scope::Etfs
             | Scope::Indices
             | Scope::Crypto
@@ -751,6 +753,14 @@ impl SymbolPicker {
             .map(RecentMarket::result)
             .filter(in_scope)
             .collect();
+        if recent.is_empty() && matches!(self.scope, Scope::ChinaStocks | Scope::ChinaFutures) {
+            let (list, head) = if self.scope == Scope::ChinaStocks {
+                (search::china_stocks(), "A股")
+            } else {
+                (search::china_futures(), "A股期货")
+            };
+            return Rows::of(list.into_iter().filter(in_scope).collect(), Some(head));
+        }
         if recent.is_empty() && matches!(self.scope, Scope::Forex | Scope::Futures) {
             // The popular markets are crypto and stocks: these tabs offer the futures and
             // currency pairs of the fixed list, which are few and all known.

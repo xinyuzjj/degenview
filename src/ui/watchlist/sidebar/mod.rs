@@ -128,10 +128,6 @@ pub enum WatchlistAction {
         list: EntryId,
         shows: bool,
     },
-    SetShowsChart {
-        list: EntryId,
-        shows: bool,
-    },
     SetSymbolDisplay {
         list: EntryId,
         display: WatchlistSymbolDisplay,
@@ -494,7 +490,6 @@ pub fn show(
             input.quote,
         );
         state.reconcile_selection(&rows);
-        state.demands_trends = list.display.shows_chart;
         state.demand = rows
             .iter()
             .filter_map(|row| match row {

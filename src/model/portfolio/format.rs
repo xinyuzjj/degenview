@@ -115,7 +115,7 @@ impl PortfolioCurrency {
         if self == Self::Btc {
             return self.format(value);
         }
-        for (divisor, suffix) in [(1e9, "B"), (1e6, "M"), (1e3, "K")] {
+        for (divisor, suffix) in [(1e8, "亿"), (1e4, "万")] {
             if value.abs() >= divisor {
                 return format!("{}{suffix}", trimmed(value / divisor));
             }
@@ -277,11 +277,11 @@ mod tests {
 
     #[test]
     fn axis_labels_are_compact() {
-        assert_eq!(Usd.format_compact(135_840.0), "135.84K");
-        assert_eq!(Usd.format_compact(2_500_000.0), "2.5M");
-        assert_eq!(Usd.format_compact(3_000_000_000.0), "3B");
+        assert_eq!(Usd.format_compact(135_840.0), "13.58万");
+        assert_eq!(Usd.format_compact(2_500_000.0), "250万");
+        assert_eq!(Usd.format_compact(3_000_000_000.0), "30亿");
         assert_eq!(Usd.format_compact(999.0), "999");
-        assert_eq!(Usd.format_compact(-1_500.0), "-1.5K");
+        assert_eq!(Usd.format_compact(-1_500.0), "-1500");
         assert_eq!(Btc.format_compact(1_500.0), "BTC 1,500");
     }
 

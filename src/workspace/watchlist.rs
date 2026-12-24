@@ -392,10 +392,6 @@ impl ChartWorkspace {
                         let result = store.set_shows_description(list, shows).map(|_| ());
                         report_watchlist(&mut self.watchlist_pane.notice, result);
                     }
-                    WatchlistAction::SetShowsChart { list, shows } => {
-                        let result = store.set_shows_chart(list, shows).map(|_| ());
-                        report_watchlist(&mut self.watchlist_pane.notice, result);
-                    }
                     WatchlistAction::SetSymbolDisplay { list, display } => {
                         let result = store.set_symbol_display(list, display).map(|_| ());
                         report_watchlist(&mut self.watchlist_pane.notice, result);

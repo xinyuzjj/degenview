@@ -53,6 +53,7 @@ impl ChangeBasis {
             | DataSource::TwelveData
             | DataSource::Vci
             | DataSource::Moex
+            | DataSource::Tencent
             | DataSource::Biquote
             | DataSource::Formula
             | DataSource::Custom => Self::PreviousClose,
@@ -343,6 +344,7 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::Biquote
         | DataSource::MetaTrader
         | DataSource::Vci
+        | DataSource::Tencent
         // Read from this computer.
         | DataSource::Custom => 5,
         // Every ticker is one request, which weighs 25 of Bitvavo's 1,000 a minute.
@@ -422,7 +424,8 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         | DataSource::Biquote
         | DataSource::MetaTrader
         | DataSource::Vci
-        | DataSource::Moex => 45,
+        | DataSource::Moex
+        | DataSource::Tencent => 45,
         DataSource::DexScreener
         | DataSource::Hyperliquid
         | DataSource::Formula
@@ -679,7 +682,7 @@ pub fn volume_text(quote: Option<&WatchlistQuote>, currency: &str) -> String {
     }
 }
 
-/// 1,234 → "1.23K", 5,600,000 → "5.6M".
+/// 9,999 → "9999", 5,600,000 → "560万".
 pub fn compact_number(value: f64) -> String {
     for (divisor, suffix) in COUNT_UNITS {
         if value.abs() >= divisor {
@@ -689,7 +692,7 @@ pub fn compact_number(value: f64) -> String {
     trimmed(value)
 }
 
-/// A count as a detail panel writes it: always two decimals, the unit apart: "22.68 M".
+/// A count as a detail panel writes it: always two decimals, the unit apart: "2268.00 万".
 pub fn spaced_number(value: f64) -> String {
     for (divisor, suffix) in COUNT_UNITS {
         if value.abs() >= divisor {
@@ -1252,13 +1255,13 @@ mod tests {
 
     #[test]
     fn compact_numbers() {
-        assert_eq!(compact_number(1_234.0), "1.23K");
-        assert_eq!(compact_number(5_600_000.0), "5.6M");
-        assert_eq!(compact_number(2_000_000_000_000.0), "2T");
+        assert_eq!(compact_number(1_234.0), "1234");
+        assert_eq!(compact_number(5_600_000.0), "560万");
+        assert_eq!(compact_number(2_000_000_000_000.0), "20000亿");
         assert_eq!(compact_number(999.0), "999");
         assert_eq!(compact_number(0.5), "0.5");
-        assert_eq!(spaced_number(22_680_000.0), "22.68 M");
-        assert_eq!(spaced_number(250_200_000_000.0), "250.20 B");
+        assert_eq!(spaced_number(22_680_000.0), "2268.00 万");
+        assert_eq!(spaced_number(250_200_000_000.0), "2502.00 亿");
         assert_eq!(spaced_number(12.5), "12.5");
     }
 

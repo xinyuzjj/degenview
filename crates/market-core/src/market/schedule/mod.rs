@@ -9,7 +9,7 @@
 mod tests;
 
 use crate::calendar::{civil_from_days, days_from_civil};
-use crate::market::bucket::{MOSCOW_ZONE, RIYADH_ZONE, VIETNAM_ZONE, ZoneRules, gcd};
+use crate::market::bucket::{CHINA_ZONE, MOSCOW_ZONE, RIYADH_ZONE, VIETNAM_ZONE, ZoneRules, gcd};
 use crate::market::session::eastern_offset_ms;
 
 const DAY_MS: i64 = 86_400_000;
@@ -154,6 +154,16 @@ pub static VIETNAM: Schedule = Schedule {
     windows: &[
         window(MONDAY_TO_FRIDAY, at(9, 0), at(11, 30)),
         window(MONDAY_TO_FRIDAY, at(13, 0), at(14, 45)),
+    ],
+};
+
+/// The Shanghai, Shenzhen and Beijing exchanges: a morning and an afternoon session with a
+/// lunch break between them, on the Beijing clock.
+pub static CHINA: Schedule = Schedule {
+    clock: Clock::Zone(&CHINA_ZONE),
+    windows: &[
+        window(MONDAY_TO_FRIDAY, at(9, 30), at(11, 30)),
+        window(MONDAY_TO_FRIDAY, at(13, 0), at(15, 0)),
     ],
 };
 

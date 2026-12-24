@@ -18,8 +18,11 @@ use crate::model::chart::moment_format;
 use crate::model::chart::price_scale::{PriceScaleMode, ScalePick};
 use crate::model::chart::sync::BarPeriod;
 use crate::model::chart::synthetic::{BarShape, Construction, SyntheticBar, SyntheticSeries};
-use crate::model::chart::viewport::{BarAxis, BarWidths, ChartViewport, PriceRange, SavedViewport};
+use crate::model::chart::viewport::{
+    BarAxis, BarWidths, ChartViewport, PriceRange, SavedViewport, VerticalViewport,
+};
 use crate::model::paper::PaperOrderSide;
+use crate::model::watchlist::WatchlistInstrument;
 use crate::model::pine::instance::{PineInstance, VisualOrder};
 use crate::model::{
     Anchor, BollingerSeries, ChartAppearance, IndicatorCache, IndicatorConfig, IndicatorSeries,
@@ -111,6 +114,12 @@ fn visible_price_move(
 pub struct ChartCardAction {
     pub focus_requested: bool,
     pub settings_requested: bool,
+    /// The chart's symbol name was picked from: choose the market it shows.
+    pub pick_symbol_requested: bool,
+    /// A Favorites row picked from the chart's symbol name: the market to show there instead.
+    pub pick_market: Option<WatchlistInstrument>,
+    /// The timeframe picked for this chart from its symbol name; it applies to this chart alone.
+    pub pick_timeframe: Option<Timeframe>,
     /// CoinMarketCap charts have no settings sheet, so removal lives in the header.
     pub remove_requested: bool,
     /// A header SELL / BUY pill was clicked: open the order ticket on that side.
@@ -471,6 +480,9 @@ pub struct ChartCard {
     /// script does not run, but its pane keeps the scale its drawings are laid on, so they stay
     /// where they were drawn (TradingView keeps drawing them).
     pane_scales: HashMap<u64, Arc<VisualOutput>>,
+    /// Each script pane's value axis as the user drags it, by instance id: the pane's own scale,
+    /// beside the price chart's. Absent or default is the automatic scale.
+    pane_vertical: HashMap<u64, VerticalViewport>,
     /// What a click on a candle is for while the chart is in "click a candle" mode.
     pick_kind: overlay::PickKind,
     /// The bars a price-based chart type constructed from the candles, kept until the candles or
@@ -478,6 +490,8 @@ pub struct ChartCard {
     constructed: Option<Arc<ConstructedSeries>>,
     /// The workspace's timeframe, for the watermark.
     timeframe: Option<Timeframe>,
+    /// The Favorites watchlist's markets, as the symbol name's menu lists them.
+    title_favorites: Vec<WatchlistInstrument>,
     /// Whether the market has volume at the timeframe asked for
     /// ([`DataSource::provides_volume`]), told by the fetch that asks.
     market_volume: bool,
@@ -668,9 +682,11 @@ impl Default for ChartCard {
             preview_inputs: HashMap::new(),
             pine: ChartRuns::default(),
             pane_scales: HashMap::new(),
+            pane_vertical: HashMap::new(),
             pick_kind: overlay::PickKind::default(),
             constructed: None,
             timeframe: None,
+            title_favorites: Vec::new(),
             market_volume: true,
             stale: false,
             time_axis: Default::default(),
@@ -796,6 +812,11 @@ impl ChartCard {
 
     pub fn set_timeframe(&mut self, timeframe: Timeframe) {
         self.timeframe = Some(timeframe);
+    }
+
+    /// The markets the symbol name's menu offers under Favorites.
+    pub fn set_title_favorites(&mut self, favorites: Vec<WatchlistInstrument>) {
+        self.title_favorites = favorites;
     }
 
     /// The hours of the day the candles drawn cover.
@@ -1270,6 +1291,7 @@ mod source_order_tests;
 use source_order::{Click, Raising, Source, Stack};
 mod sync;
 mod table;
+mod title_menu;
 mod values_line;
 mod values_tooltip;
 mod view;

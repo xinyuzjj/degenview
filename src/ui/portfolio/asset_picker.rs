@@ -41,7 +41,7 @@ pub const CRYPTO_SOURCES: [DataSource; 17] = [
     DataSource::CoinGecko,
     DataSource::DexScreener,
 ];
-pub const STOCK_SOURCES: [DataSource; 3] = [DataSource::Alpaca, DataSource::Yahoo, DataSource::Vci];
+pub const STOCK_SOURCES: [DataSource; 4] = [DataSource::Alpaca, DataSource::Yahoo, DataSource::Vci, DataSource::Tencent];
 
 /// A provider's ticker search: results, or why there are none.
 pub type SearchFn =
@@ -57,7 +57,8 @@ pub enum PickerTab {
 }
 
 impl PickerTab {
-    const ALL: [Self; 3] = [Self::Crypto, Self::Stocks, Self::Predictions];
+    /// Prediction markets are blocked in this fork: their tab is not offered.
+    const ALL: [Self; 2] = [Self::Crypto, Self::Stocks];
 
     /// The section whose search covers `source`: the one a recent market of it belongs to.
     fn searching(source: DataSource) -> Option<Self> {
@@ -196,7 +197,7 @@ impl AssetPickerState {
         match self.tab {
             PickerTab::Crypto => CRYPTO_SOURCES.to_vec(),
             PickerTab::Stocks => STOCK_SOURCES.to_vec(),
-            PickerTab::Predictions => vec![self.provider],
+            PickerTab::Predictions => Vec::new(),
         }
     }
 

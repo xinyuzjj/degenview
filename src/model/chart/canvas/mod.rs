@@ -703,7 +703,7 @@ impl PaneSpec {
     }
 }
 
-/// The vertical split of a chart into its main area (plot and time axis) and its script panes.
+/// The vertical split of a chart into its main area (the price plot) and its script panes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneHeights {
     pub main: f32,
@@ -715,8 +715,8 @@ pub struct PaneHeights {
 
 /// Splits `total` points of height. An expanded pane has the height it was dragged to, or its part
 /// of [`PANE_SHARE`]; a collapsed pane is its title strip, and a maximized pane takes everything
-/// but the strips and `kept`, what the main area holds on to meanwhile: its time axis and, over
-/// that, whatever is drawn across the chart's top. The main chart takes what the panes leave, down to its
+/// but the strips and `kept`, what the main area holds on to meanwhile: whatever is drawn across
+/// the chart's top. The main chart takes what the panes leave, down to its
 /// minimum, below which the panes give way (see `pane_limits`). Every height is a difference of
 /// rounded edges, so a pane's height only changes when one of its own edges moves.
 pub fn split_panes(

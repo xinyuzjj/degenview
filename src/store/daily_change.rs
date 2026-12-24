@@ -7,8 +7,8 @@ use crate::model::watchlist::daily_change::DailyChange;
 pub const KEY: &str = "watchlist.dailyChange";
 
 impl Store {
-    /// The saved choice; the exchanges' rolling 24 hours when none was saved or when the saved
-    /// value cannot be decoded.
+    /// The saved choice; the previous daily close when none was saved or when the saved value
+    /// cannot be decoded.
     pub fn daily_change(&self) -> DailyChange {
         self.setting::<DailyChange>(KEY).unwrap_or_default()
     }
@@ -23,9 +23,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nothing_saved_is_the_rolling_24_hours() {
+    fn nothing_saved_is_the_previous_close() {
         let store = Store::open_in_memory().expect("store");
-        assert_eq!(store.daily_change(), DailyChange::Rolling24h);
+        assert_eq!(store.daily_change(), DailyChange::PreviousClose);
     }
 
     #[test]
@@ -42,9 +42,9 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_value_is_the_rolling_24_hours() {
+    fn an_unreadable_value_is_the_previous_close() {
         let store = Store::open_in_memory().expect("store");
         store.set_setting(KEY, &"mars_olympus").expect("save");
-        assert_eq!(store.daily_change(), DailyChange::Rolling24h);
+        assert_eq!(store.daily_change(), DailyChange::PreviousClose);
     }
 }

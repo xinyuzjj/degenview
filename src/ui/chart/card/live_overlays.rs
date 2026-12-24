@@ -325,7 +325,16 @@ impl Overlays for LiveOverlays<'_> {
         // The scale menu sits where the axes meet, which a chart with no plot to draw has not got.
         if layout.main_visible
             && self.card.scale_menu
-            && let Some(mut cell) = scale_menu::corner(plot, layout.rect)
+            && let Some(mut cell) = scale_menu::corner(
+                plot,
+                Rect::from_min_max(
+                    Pos2::new(
+                        plot.left(),
+                        layout.full_rect.bottom() - layout.style.time_axis_height(),
+                    ),
+                    layout.full_rect.max,
+                ),
+            )
         {
             if let Some(button) = self.card.session_button(data.symbol, data.source) {
                 let width = session_menu::width(self.ui.painter(), &button);

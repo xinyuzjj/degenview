@@ -18,13 +18,11 @@ pub fn chance(value: f64) -> String {
     format!("{:.1}%", (value * 100.0).clamp(0.0, 100.0))
 }
 
-/// The units a large count or sum is written in, largest first: `1.74T`, `22.68M`. Letters of the
-/// Latin alphabet in every language, as the exchanges and TradingView write them.
-pub(crate) const COUNT_UNITS: [(f64, &str); 4] = [
-    (1_000_000_000_000.0, "T"),
-    (1_000_000_000.0, "B"),
-    (1_000_000.0, "M"),
-    (1_000.0, "K"),
+/// The units a large count or sum is written in, largest first: `1.74亿`, `22.68万`. Chinese
+/// units throughout: this is a Chinese-first fork.
+pub(crate) const COUNT_UNITS: [(f64, &str); 2] = [
+    (100_000_000.0, "亿"),
+    (10_000.0, "万"),
 ];
 
 pub(crate) fn group_thousands(text: &str) -> String {

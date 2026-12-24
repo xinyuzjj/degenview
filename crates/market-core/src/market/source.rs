@@ -69,6 +69,8 @@ pub enum DataSource {
     Vci,
     /// The Moscow Exchange (MOEX): shares and funds of its main board, in roubles.
     Moex,
+    /// Tencent (腾讯): the mainland's listed shares and indices, with no key.
+    Tencent,
     /// TradingView's `CRYPTOCAP`: the whole crypto market's cap and its dominances.
     CryptoCap,
     Polymarket,
@@ -112,6 +114,7 @@ impl DataSource {
             Self::Deriv => "Deriv",
             Self::Vci => "Vietcap",
             Self::Moex => "Moscow Exchange",
+            Self::Tencent => "Tencent",
             Self::CryptoCap => "CRYPTOCAP",
             Self::Polymarket => "Polymarket",
             Self::Kalshi => "Kalshi",
@@ -152,6 +155,7 @@ impl DataSource {
             Self::Deriv => "DERIV",
             Self::Vci => "VCI",
             Self::Moex => "MOEX",
+            Self::Tencent => "TENCENT",
             Self::CryptoCap => "CRYPTOCAP",
             Self::Polymarket => "POLYMARKET",
             Self::Kalshi => "KALSHI",
@@ -162,7 +166,7 @@ impl DataSource {
     }
 
     /// Every source, in the order the pickers list them.
-    pub const ALL: [DataSource; 34] = [
+    pub const ALL: [DataSource; 35] = [
         DataSource::Binance,
         DataSource::Coinbase,
         DataSource::Okx,
@@ -191,6 +195,7 @@ impl DataSource {
         DataSource::Deriv,
         DataSource::Vci,
         DataSource::Moex,
+        DataSource::Tencent,
         DataSource::CryptoCap,
         DataSource::Polymarket,
         DataSource::Kalshi,
@@ -241,6 +246,7 @@ impl DataSource {
             | Self::Yahoo
             | Self::Vci
             | Self::Moex
+            | Self::Tencent
             | Self::Oanda
             | Self::Tiingo
             | Self::TwelveData
@@ -467,6 +473,11 @@ impl DataSource {
     pub fn market_class(self, symbol: &str) -> Option<biquote::Class> {
         match self {
             Self::Biquote => Some(biquote::class(symbol.trim())),
+            // Shares and indices by their codes; everything else (the mainland futures) is not a
+            // share: filed under `Forex`, the one class that is neither stock nor index here.
+            Self::Tencent if grammar::tencent::is_index(symbol) => Some(biquote::Class::Index),
+            Self::Tencent if grammar::tencent::is_stock_code(symbol) => Some(biquote::Class::Stock),
+            Self::Tencent => Some(biquote::Class::Forex),
             Self::TwelveData => Some(twelvedata::class(symbol.trim())),
             _ => None,
         }
@@ -534,6 +545,7 @@ impl DataSource {
         self.index(symbol).is_some()
             || self == Self::Deriv
             || self.is_vci_index(symbol)
+            || (self == Self::Tencent && grammar::tencent::is_index(symbol))
             || self.crypto_cap(symbol).is_some()
             || self.market_class(symbol) == Some(biquote::Class::Index)
             || self.is_index_cfd(symbol)
@@ -629,7 +641,13 @@ impl DataSource {
     pub fn lists_stocks(self) -> bool {
         matches!(
             self,
-            Self::Alpaca | Self::Yahoo | Self::Ibkr | Self::TwelveData | Self::Vci | Self::Moex
+            Self::Alpaca
+            | Self::Yahoo
+            | Self::Ibkr
+            | Self::TwelveData
+            | Self::Vci
+            | Self::Moex
+            | Self::Tencent
         )
     }
 
@@ -785,6 +803,7 @@ impl DataSource {
             | Self::Ibkr
             | Self::Vci
             | Self::Moex
+            | Self::Tencent
             | Self::Oanda
             | Self::Tiingo
             | Self::TwelveData
@@ -877,6 +896,9 @@ impl DataSource {
         }
         if self == Self::Moex {
             return "RUB".to_owned();
+        }
+        if self == Self::Tencent {
+            return "CNY".to_owned();
         }
         self.quote_asset(symbol).unwrap_or_else(|| "USD".to_owned())
     }

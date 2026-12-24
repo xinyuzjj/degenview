@@ -204,6 +204,8 @@ impl SymbolPicker {
             self.scope,
             Scope::All
                 | Scope::Stocks
+                | Scope::ChinaStocks
+                | Scope::ChinaFutures
                 | Scope::Etfs
                 | Scope::Indices
                 | Scope::Crypto
@@ -380,6 +382,8 @@ impl SymbolPicker {
             }
             Scope::All
             | Scope::Stocks
+            | Scope::ChinaStocks
+            | Scope::ChinaFutures
             | Scope::Etfs
             | Scope::Indices
             | Scope::Crypto

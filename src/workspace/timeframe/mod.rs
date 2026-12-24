@@ -136,6 +136,26 @@ impl ChartWorkspace {
         self.sync.timeframe || self.market_charts() == 0 || self.focused_market_chart().is_some()
     }
 
+    /// Moves `chart_id` alone to `timeframe`, whatever the charts' link says: a timeframe picked
+    /// from the chart's own symbol name is that chart's.
+    pub(super) fn pick_timeframe_for(
+        &mut self,
+        chart_id: u64,
+        timeframe: Timeframe,
+        ctx: &egui::Context,
+    ) {
+        let shared = self.shared_timeframe;
+        let current = self
+            .charts
+            .iter()
+            .find(|chart| chart.id == chart_id)
+            .map(|chart| chart.timeframe_in(shared));
+        if current == Some(timeframe) || !self.charts.iter().any(|chart| chart.id == chart_id) {
+            return;
+        }
+        self.reload_chart_timeframe(chart_id, timeframe, ctx);
+    }
+
     /// Every chart while the timeframes are linked (or the tab has none), else the focused
     /// market chart alone. Returns whether the tab's timeframe changed.
     pub(super) fn apply_timeframe(&mut self, timeframe: Timeframe, ctx: &egui::Context) -> bool {

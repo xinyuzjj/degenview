@@ -38,6 +38,8 @@ pub(super) enum Region {
     TimeAxis,
     /// A script pane under the main chart: it shares the time axis, not the price scale.
     Pane,
+    /// The value labels right of a script pane: not a drag, not a scale to stretch.
+    PaneAxis,
     /// The corner between the axes and anywhere else.
     Elsewhere,
 }
@@ -46,10 +48,12 @@ pub(super) enum Region {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Regions {
     pub plot: Rect,
-    /// The main chart down to the bottom of its time axis.
+    /// The main chart down to the bottom of its plot: the price chart and its price axis.
     pub main: Rect,
     /// The whole chart, panes included.
     pub chart: Rect,
+    /// The time axis strip along the chart's foot, across the plot's width.
+    pub time_axis: Rect,
 }
 
 impl Regions {
@@ -58,26 +62,55 @@ impl Regions {
             Region::Plot
         } else if !self.chart.contains(point) {
             Region::Elsewhere
+        } else if point.y >= self.time_axis.top() {
+            // The strip along the foot is the time axis under the plot, the corner beside it.
+            if point.x <= self.plot.right() {
+                Region::TimeAxis
+            } else {
+                Region::Elsewhere
+            }
         } else if point.y >= self.main.bottom() {
-            Region::Pane
-        } else if point.x > self.plot.right() && point.y <= self.plot.bottom() {
+            if point.x > self.plot.right() {
+                Region::PaneAxis
+            } else {
+                Region::Pane
+            }
+        } else if point.x > self.plot.right() {
             Region::PriceAxis
-        } else if point.y > self.plot.bottom() && point.x <= self.plot.right() {
-            Region::TimeAxis
         } else {
             Region::Elsewhere
         }
     }
 }
 
+/// A drag over a script pane: its own value scale moves vertically with the pointer.
+pub(super) struct PanePan {
+    id: u64,
+    /// The pane's plot height, which a vertical drag is measured over.
+    height: f32,
+    /// The range the pane showed as the drag began.
+    shown: PriceRange,
+    /// The pane's own vertical viewport as the drag began.
+    origin: VerticalViewport,
+    /// Set once the drag has moved far enough vertically to count as a pan.
+    engaged: bool,
+}
+
 /// What a press that became a drag is doing.
 pub(super) enum Kind {
-    /// Dragging the chart; `vertical` is false in a pane, which has no price scale to move.
-    Pan { drag: PanGesture, vertical: bool },
+    /// Dragging the chart; `vertical` is the main price scale moving; `pane` is a script pane's
+    /// own scale moving instead.
+    Pan {
+        drag: PanGesture,
+        vertical: bool,
+        pane: Option<PanePan>,
+    },
     /// Dragging the price axis.
     PriceAxis { origin: VerticalViewport },
     /// Dragging the time axis.
     TimeAxis { origin_visible: usize },
+    /// Dragging a script pane's value axis: the pane's own scale, to the pane's own id.
+    PaneAxis { id: u64, origin: VerticalViewport },
 }
 
 /// The drag in progress, with the view to return to if it is cancelled.
@@ -118,7 +151,31 @@ pub(super) struct Navigation<'a> {
     pub drawing_claims: bool,
     /// A click on the chart answers a script's point.
     pub picking: bool,
+    /// The script panes: which is under the pointer and the range each one shows.
+    pub panes: &'a [PaneSpan],
     pub response: &'a Response,
+}
+
+/// A script pane as a gesture takes it: its id, its whole rect, its plot (the part the values
+/// are drawn in) and the range its value axis shows now.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PaneSpan {
+    pub id: u64,
+    pub rect: Rect,
+    pub plot: Rect,
+    pub shown: PriceRange,
+}
+
+impl Navigation<'_> {
+    /// The script pane whose value axis is under `point`.
+    fn pane_axis_at(&self, point: Pos2) -> Option<&PaneSpan> {
+        self.panes.iter().find(|pane| pane.rect.contains(point))
+    }
+
+    /// The script pane `point` is on, and the range it shows.
+    fn pane_at(&self, point: Pos2) -> Option<&PaneSpan> {
+        self.panes.iter().find(|pane| pane.rect.contains(point))
+    }
 }
 
 /// The system pointer a plot shows for a cursor mode. The arrow is the platform's own, so nothing
@@ -162,7 +219,7 @@ impl ChartCard {
             && !nav.drawing_claims
             && let Some(origin) = ui.input(|input| input.pointer.press_origin())
         {
-            self.begin_gesture(nav, nav.regions.of(origin));
+            self.begin_gesture(nav, nav.regions.of(origin), origin);
         }
 
         let escaped = self
@@ -241,6 +298,11 @@ impl ChartCard {
             .or_else(|| ui.ctx().pointer_latest_pos());
         let on_price_axis = nav.shown.is_some()
             && pointer.is_some_and(|point| nav.regions.of(point) == Region::PriceAxis);
+        let on_pane_axis = pointer.and_then(|point| {
+            (nav.regions.of(point) == Region::PaneAxis)
+                .then(|| nav.pane_axis_at(point))
+                .flatten()
+        });
         if scroll.x.abs() > scroll.y.abs() {
             // Swiping right moves the chart right, as dragging does.
             let horizontal = &mut self.viewport.horizontal;
@@ -255,6 +317,13 @@ impl ChartCard {
         // their combined destination is smoothed.
         let before = self.viewport.horizontal;
         for step in wheel {
+            if let Some(span) = on_pane_axis {
+                let y = pointer.map_or(span.rect.bottom(), |point| point.y);
+                let factor =
+                    wheel::price_factor(step.pixels, span.rect.bottom() - y, span.rect.height());
+                self.stretch_pane(span.id, factor);
+                continue;
+            }
             match pointer.filter(|_| on_price_axis) {
                 Some(point) => {
                     let plot = nav.regions.plot;
@@ -281,6 +350,8 @@ impl ChartCard {
             let factor = f64::from((1.0 / pinch).clamp(0.5, 2.0));
             if on_price_axis {
                 self.stretch_prices(factor, nav);
+            } else if let Some(span) = on_pane_axis {
+                self.stretch_pane(span.id, factor);
             } else {
                 self.zoom_by(factor, self.pointer_anchor(pointer, nav), nav);
             }
@@ -316,6 +387,15 @@ impl ChartCard {
         };
     }
 
+    /// Stretches pane `id`'s own value scale by `factor` about its centre, as its axis drag does.
+    fn stretch_pane(&mut self, id: u64, factor: f64) {
+        let from = self.pane_vertical.get(&id).copied().unwrap_or_default();
+        self.pane_vertical
+            .entry(id)
+            .or_default()
+            .stretch(&from, factor, false);
+    }
+
     /// Shows `factor` times the price range about its centre, as dragging the price axis does.
     fn stretch_prices(&mut self, factor: f64, nav: &Navigation<'_>) {
         let from = self.viewport.vertical;
@@ -324,14 +404,32 @@ impl ChartCard {
             .stretch(&from, factor, nav.logarithmic);
     }
 
-    fn begin_gesture(&mut self, nav: &Navigation<'_>, region: Region) {
+    fn begin_gesture(&mut self, nav: &Navigation<'_>, region: Region, at: Pos2) {
         let start = self.viewport;
         let kind = match region {
+            Region::PaneAxis => match nav.pane_axis_at(at) {
+                Some(span) => Kind::PaneAxis {
+                    id: span.id,
+                    origin: self.pane_vertical.get(&span.id).copied().unwrap_or_default(),
+                },
+                None => return,
+            },
             Region::Plot | Region::Pane => {
                 let shown = nav.shown.unwrap_or_else(|| PriceRange::new(0.0, 1.0));
+                let pane = (region == Region::Pane)
+                    .then(|| nav.pane_at(at))
+                    .flatten()
+                    .map(|span| PanePan {
+                        id: span.id,
+                        height: span.plot.height(),
+                        shown: span.shown,
+                        origin: self.pane_vertical.get(&span.id).copied().unwrap_or_default(),
+                        engaged: false,
+                    });
                 Kind::Pan {
                     drag: PanGesture::begin(&self.viewport, shown),
                     vertical: region == Region::Plot && nav.shown.is_some(),
+                    pane,
                 }
             }
             Region::PriceAxis if nav.shown.is_some() => Kind::PriceAxis {
@@ -354,7 +452,30 @@ impl ChartCard {
             return;
         };
         match &mut active.kind {
-            Kind::Pan { drag, vertical } => {
+            Kind::Pan {
+                drag,
+                vertical,
+                pane,
+            } => {
+                if let Some(pane) = pane {
+                    // Time pans as anywhere; the vertical part moves the pane's own scale, which
+                    // becomes the user's (autoscale off) like the price chart's.
+                    drag.update(
+                        &mut self.viewport,
+                        (dx, 0.0),
+                        nav.slot_width,
+                        nav.scale_height,
+                        nav.bar_axis(),
+                        nav.logarithmic,
+                    );
+                    pane.engaged |= dy.abs() >= crate::model::chart::viewport::VERTICAL_ENGAGE;
+                    if pane.engaged {
+                        let mut moved = pane.origin;
+                        moved.pan(pane.shown, dy, pane.height, false);
+                        self.pane_vertical.insert(pane.id, moved);
+                    }
+                    return;
+                }
                 // Dragged content follows the pointer: on an inverted scale a drag down shows
                 // lower prices, not higher.
                 let dy = match (*vertical, nav.inverted) {
@@ -385,6 +506,14 @@ impl ChartCard {
                     .horizontal
                     .stretch(*origin_visible, factor, nav.bar_axis());
             }
+            Kind::PaneAxis { id, origin } => {
+                // The pane's value axis: its own linear scale, stretched about its centre.
+                let factor = 2_f64.powf(f64::from(dy) / f64::from(AXIS_POINTS_PER_DOUBLING));
+                self.pane_vertical
+                    .entry(*id)
+                    .or_default()
+                    .stretch(origin, factor, false);
+            }
         }
     }
 
@@ -392,6 +521,17 @@ impl ChartCard {
     fn cancel_gesture(&mut self) {
         if let Some(active) = self.gesture.as_mut() {
             self.viewport = active.start;
+            match &active.kind {
+                Kind::PaneAxis { id, origin } => {
+                    self.pane_vertical.insert(*id, *origin);
+                }
+                Kind::Pan {
+                    pane: Some(pane), ..
+                } => {
+                    self.pane_vertical.insert(pane.id, pane.origin);
+                }
+                _ => {}
+            }
             active.cancelled = true;
         }
     }
@@ -412,6 +552,10 @@ impl ChartCard {
                 kind: Kind::TimeAxis { .. },
                 ..
             }) => Some(CursorIcon::ResizeHorizontal),
+            Some(ActiveGesture {
+                kind: Kind::PaneAxis { .. },
+                ..
+            }) => Some(CursorIcon::ResizeVertical),
             None if nav.drawing_claims => None,
             None => nav
                 .response
@@ -428,7 +572,7 @@ impl ChartCard {
                     {
                         plot_pointer(self.cursor.caps().pointer)
                     }
-                    Region::PriceAxis => Some(CursorIcon::ResizeVertical),
+                    Region::PriceAxis | Region::PaneAxis => Some(CursorIcon::ResizeVertical),
                     Region::TimeAxis => Some(CursorIcon::ResizeHorizontal),
                     _ => None,
                 }),
@@ -441,16 +585,21 @@ impl ChartCard {
 
     /// A double click on an axis puts it back: the price axis to autoscale at its natural scale,
     /// the time axis to the newest bars at the natural spacing.
-    pub(super) fn handle_axis_double_click(&mut self, response: &Response, regions: &Regions) {
+    pub(super) fn handle_axis_double_click(&mut self, response: &Response, nav: &Navigation<'_>) {
         if !response.double_clicked_by(egui::PointerButton::Primary) {
             return;
         }
         let Some(point) = response.interact_pointer_pos() else {
             return;
         };
-        match regions.of(point) {
+        match nav.regions.of(point) {
             Region::PriceAxis => self.viewport.vertical.reset(),
             Region::TimeAxis => self.viewport.horizontal = Default::default(),
+            Region::PaneAxis => {
+                if let Some(span) = nav.pane_axis_at(point) {
+                    self.pane_vertical.remove(&span.id);
+                }
+            }
             _ => {}
         }
         self.gesture = None;

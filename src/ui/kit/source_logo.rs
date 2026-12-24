@@ -44,6 +44,8 @@ fn source(source: DataSource) -> ImageSource<'static> {
         DataSource::Deriv => egui::include_image!("../../../assets/source_logos/deriv.svg"),
         DataSource::Vci => egui::include_image!("../../../assets/source_logos/vci.svg"),
         DataSource::Moex => egui::include_image!("../../../assets/source_logos/moex.svg"),
+        // Placeholder mark: the custom-source emblem, until Tencent's own logo is drawn.
+        DataSource::Tencent => egui::include_image!("../../../assets/source_logos/custom.svg"),
         // Crypto market caps are CoinMarketCap's website data.
         DataSource::CryptoCap => {
             egui::include_image!("../../../assets/source_logos/coinmarketcap.svg")

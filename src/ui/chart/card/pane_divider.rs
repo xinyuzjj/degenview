@@ -27,7 +27,7 @@ impl PaneDrag {
     /// on. If not (a script was added or removed, the window was resized) the drag is over: its
     /// start no longer says where anything is.
     fn is_on(&self, layout: &FrameLayout) -> bool {
-        self.total == layout.full_rect.height()
+        self.total == chart_body(layout)
             && self.panes.len() == layout.pane_specs.len()
             && self
                 .panes
@@ -35,6 +35,11 @@ impl PaneDrag {
                 .zip(&layout.pane_specs)
                 .all(|(at_start, now)| at_start.id == now.id && at_start.collapsed == now.collapsed)
     }
+}
+
+/// The height the price chart and the panes split: the card less the time axis strip along its foot.
+fn chart_body(layout: &FrameLayout) -> f32 {
+    (layout.full_rect.height() - layout.style.time_axis_height()).max(0.0)
 }
 
 impl ChartCard {
@@ -76,7 +81,7 @@ impl ChartCard {
         if self.pane_drag.is_some() && crate::ui::kit::focus::take_escape(ui.ctx()) {
             self.pane_drag = None;
         }
-        let total = layout.full_rect.height();
+        let total = chart_body(layout);
         for (index, (pane, rect)) in layout.pane_specs.iter().zip(&layout.pane_rects).enumerate() {
             if pane.collapsed {
                 continue;

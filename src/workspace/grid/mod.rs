@@ -11,14 +11,14 @@ use super::chart::displayed_candles;
 use super::{ChartWorkspace, events};
 use crate::host::paper::PaperHost;
 use crate::model::cursor::CursorMode;
-use crate::model::watchlist::WatchlistError;
+use crate::model::watchlist::{WatchlistError, WatchlistInstrument};
 use crate::model::{Drawing, DrawingCommand, DrawingStyle, Tool};
 use crate::ui::ViewMove;
 use crate::ui::chart::settings::ChartSettingsState;
 use crate::ui::workspace::grid::{card, drop, splitter};
 use crate::ui::{self, ChartCardAction, CrosshairInfo, DrawingFrame, PickKind, ReplayChartFrame};
 use degenview_chart_core::grid;
-use degenview_market_core::InstrumentId;
+use degenview_market_core::{InstrumentId, Timeframe};
 use degenview_market_core::lock::lock;
 use eframe::egui;
 use std::collections::{HashMap, HashSet};
@@ -27,6 +27,12 @@ use std::collections::{HashMap, HashSet};
 enum ChartCommand {
     Focus(u64),
     Settings(u64),
+    /// The chart's symbol name was picked: choose another market for it.
+    PickSymbol(u64),
+    /// A Favorites row was picked from the chart's symbol name: show that market on this chart.
+    PickMarket(u64, WatchlistInstrument),
+    /// A timeframe picked from the chart's symbol name: this chart alone moves to it.
+    PickTimeframe(u64, Timeframe),
     Remove(u64),
     Indicator(u64, crate::ui::chart::indicator_action::Action),
     /// A button of a chart's error card.
@@ -180,9 +186,19 @@ impl ChartWorkspace {
         let mut live_actions = Vec::new();
         let mut live_trade = None;
         let mut context_request: Option<(u64, ui::ContextRequest)> = None;
-        let (favorites, watchlist_memberships): (HashSet<String>, Vec<_>) = {
+        let (favorites, watchlist_memberships, title_favorites): (
+            HashSet<String>,
+            Vec<_>,
+            Vec<WatchlistInstrument>,
+        ) = {
             let store = lock(&self.watchlist);
             let favorites = favorite_keys(store.lists());
+            let title_favorites = store
+                .lists()
+                .iter()
+                .find(|list| list.is_favorites)
+                .map(|list| list.instruments().cloned().collect())
+                .unwrap_or_default();
             let memberships = store
                 .lists()
                 .iter()
@@ -196,7 +212,7 @@ impl ChartWorkspace {
                     )
                 })
                 .collect();
-            (favorites, memberships)
+            (favorites, memberships, title_favorites)
         };
         let mut favorite_toggles = Vec::new();
         let mut watchlist_changes = Vec::new();
@@ -334,6 +350,7 @@ impl ChartWorkspace {
                     let gap = chart.replay_gap(timeframe, replay_ms);
                     chart.chart.set_replay_gap(gap);
                     chart.chart.set_timeframe(timeframe);
+                    chart.chart.set_title_favorites(title_favorites.clone());
                     let mut setup = self.script_setups.view(chart_id);
                     setup.press_spent = self.over_charts.press_spent;
                     if sheet_up && let Some(pick) = &mut setup.pick {
@@ -609,6 +626,15 @@ impl ChartWorkspace {
                 if drawn.settings_requested {
                     commands.push(ChartCommand::Settings(chart_id));
                 }
+                if drawn.pick_symbol_requested {
+                    commands.push(ChartCommand::PickSymbol(chart_id));
+                }
+                if let Some(market) = drawn.pick_market {
+                    commands.push(ChartCommand::PickMarket(chart_id, market));
+                }
+                if let Some(timeframe) = drawn.pick_timeframe {
+                    commands.push(ChartCommand::PickTimeframe(chart_id, timeframe));
+                }
                 if drawn.toggle_favorite {
                     favorite_toggles.push(chart_id);
                 }
@@ -702,6 +728,18 @@ impl ChartWorkspace {
                 ChartCommand::Settings(chart_id) => {
                     self.settings_state = ChartSettingsState::default();
                     self.settings_chart = Some(chart_id);
+                }
+                ChartCommand::PickSymbol(chart_id) => {
+                    self.focus_chart(chart_id);
+                    self.open_symbol_picker();
+                }
+                ChartCommand::PickMarket(chart_id, item) => {
+                    if self.replace_chart_market(chart_id, &item, None, &ctx) {
+                        self.announce_market(&item);
+                    }
+                }
+                ChartCommand::PickTimeframe(chart_id, timeframe) => {
+                    self.pick_timeframe_for(chart_id, timeframe, &ctx);
                 }
                 ChartCommand::Indicator(chart_id, action) => {
                     self.apply_indicator_action(chart_id, &action);

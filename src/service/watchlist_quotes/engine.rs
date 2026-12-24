@@ -2980,6 +2980,7 @@ mod tests {
     #[test]
     fn the_rolling_24_hours_look_nothing_up() {
         let (engine, book, provider) = setup();
+        lock(&engine).set_daily_change(DailyChange::Rolling24h, T0);
         provider.price("BTCUSDT", 100.0);
         provider
             .references

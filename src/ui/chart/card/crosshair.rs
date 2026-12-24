@@ -221,6 +221,7 @@ impl ChartCard {
                     plot,
                     pane,
                     slot_width,
+                    &self.pane_vertical.get(&pane_outputs[index].0).copied().unwrap_or_default(),
                 )?;
                 let y = scale.y(value);
                 pane.y_range().contains(y).then(|| {

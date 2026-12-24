@@ -256,6 +256,13 @@ impl ChartCard {
             plot,
             main: layout.rect,
             chart: layout.full_rect,
+            time_axis: Rect::from_min_max(
+                Pos2::new(
+                    plot.left(),
+                    layout.full_rect.bottom() - layout.style.time_axis_height(),
+                ),
+                Pos2::new(plot.right(), layout.full_rect.bottom()),
+            ),
         };
         // A long touch is egui's right-click. Only a press the values tooltip has taken (the
         // layer runs before `handle_hold`, so on the release frame it still has) swallows it: a
@@ -369,6 +376,35 @@ impl ChartCard {
                 view = self.live_view(data, layout);
             }
         }
+        let pane_spans: Vec<navigation::PaneSpan> = view
+            .as_ref()
+            .map(|view| {
+                let shown_bars = &bars[view.start..view.end];
+                layout
+                    .pane_rects
+                    .iter()
+                    .zip(&layout.pane_outputs)
+                    .filter_map(|(rect, (id, pine))| {
+                        let zoom = self.pane_vertical.get(id).copied().unwrap_or_default();
+                        let scale = scripts::readable_pane_scale(
+                            pine,
+                            view.visible,
+                            shown_bars,
+                            layout.plot,
+                            *rect,
+                            view.slot_width,
+                            &zoom,
+                        )?;
+                        Some(navigation::PaneSpan {
+                            id: *id,
+                            rect: *rect,
+                            plot: scripts::pane_plot(layout.plot, *rect),
+                            shown: PriceRange::new(scale.minimum, scale.maximum),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let navigation = navigation::Navigation {
             regions,
             shown: view
@@ -388,11 +424,12 @@ impl ChartCard {
             // Dragging over bars for the logs pane is not a pan.
             drawing_claims,
             picking,
+            panes: &pane_spans,
             response,
         };
         drawing.escape_consumed |= self.handle_input(ui, &navigation);
         self.set_marker_cursor(ui.ctx());
-        self.handle_axis_double_click(response, &regions);
+        self.handle_axis_double_click(response, &navigation);
         let view = if self.viewport == before {
             view
         } else {
@@ -500,6 +537,7 @@ pub(super) fn report_hover(
     projection: &Projection,
     period_at: &dyn Fn(f64) -> Option<BarPeriod>,
     magnet: MagnetMode,
+    pane_vertical: &HashMap<u64, VerticalViewport>,
 ) {
     let Some(position) = response.hover_pos() else {
         return;
@@ -531,12 +569,19 @@ pub(super) fn report_hover(
     } else if let Some((pane, (id, pine))) = on_pane {
         let shown = &layout.bars[view.start..view.end];
         pointer.hover_level =
-            readable_pane_scale(pine, view.visible, shown, plot, *pane, view.slot_width).map(
-                |scale| HoverLevel::Pane {
-                    id: *id,
-                    value: scale.price(position.y),
-                },
-            );
+            readable_pane_scale(
+                pine,
+                view.visible,
+                shown,
+                plot,
+                *pane,
+                view.slot_width,
+                &pane_vertical.get(id).copied().unwrap_or_default(),
+            )
+            .map(|scale| HoverLevel::Pane {
+                id: *id,
+                value: scale.price(position.y),
+            });
     }
 }
 
@@ -558,6 +603,7 @@ impl ChartCard {
             layout.bars,
             view,
             layout.plot,
+            &self.pane_vertical,
         );
         let under = ui.input(|input| input.pointer.latest_pos()).and_then(|at| {
             panes
@@ -809,7 +855,14 @@ impl ChartCard {
         let calendar = self.bar_calendar(chart_type, (symbol, source));
         let projection = view.projection(plot, bars, candles, format, calendar, ui.ctx());
         // Putting a half-placed shape down is done on the plot it was begun on.
-        let panes = scripts::pane_inputs(pane_rects, &layout.pane_outputs, bars, &view, plot);
+        let panes = scripts::pane_inputs(
+            pane_rects,
+            &layout.pane_outputs,
+            bars,
+            &view,
+            plot,
+            &self.pane_vertical,
+        );
         let engaged = self
             .layer
             .engaged_pane()
@@ -978,6 +1031,7 @@ impl ChartCard {
                 &projection,
                 &|at| self.shared_period((symbol, source), bars, at),
                 hover_magnet,
+                &self.pane_vertical,
             );
         }
 
