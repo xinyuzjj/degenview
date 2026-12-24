@@ -5,7 +5,7 @@
 //! 8-digit RRGGBBAA hex string and `width` as an integer. A missing key means "as the script has
 //! it", and a key that matches no output is ignored.
 
-use super::{ColorOutput, DISPLAY_PANE, DISPLAY_STATUS_LINE, MarkerKind, PlotStyle};
+use super::{ColorOutput, DISPLAY_PANE, DISPLAY_STATUS_LINE, LineStyle, MarkerKind, PlotStyle};
 use crate::compiler::program::VisualOutput;
 use std::collections::HashMap;
 
@@ -47,6 +47,7 @@ pub enum StyleAttribute {
     Visible,
     Color,
     Width,
+    LineStyle,
 }
 
 impl StyleAttribute {
@@ -55,6 +56,7 @@ impl StyleAttribute {
             Self::Visible => "visible",
             Self::Color => "color",
             Self::Width => "width",
+            Self::LineStyle => "linestyle",
         }
     }
 }
@@ -91,6 +93,20 @@ impl StyleOverrides {
             .get(&Self::key(kind, id, StyleAttribute::Width))
             .and_then(|value| value.parse::<usize>().ok())
             .map(|width| width.clamp(1, 20))
+    }
+
+    /// The line style set for a row: `solid`, `dashed` or `dotted`; `None` when unset.
+    pub fn line_style(&self, kind: StyleKind, id: usize) -> Option<LineStyle> {
+        match self
+            .raw
+            .get(&Self::key(kind, id, StyleAttribute::LineStyle))?
+            .as_str()
+        {
+            "solid" => Some(LineStyle::Solid),
+            "dashed" => Some(LineStyle::Dashed),
+            "dotted" => Some(LineStyle::Dotted),
+            _ => None,
+        }
     }
 
     /// `raw` with one attribute set, or removed when `value` is `None`.
@@ -174,6 +190,9 @@ impl StyleOverrides {
             }
             if let Some(color) = self.color(StyleKind::Hline, line.id) {
                 line.color = color;
+            }
+            if let Some(line_style) = self.line_style(StyleKind::Hline, line.id) {
+                line.style = line_style;
             }
         }
 

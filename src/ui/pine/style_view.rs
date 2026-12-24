@@ -7,6 +7,7 @@ use crate::i18n::tr;
 use crate::ui::icons::{self, Icon};
 use crate::ui::kit::{self, MEDIUM, REGULAR, size};
 use crate::ui::theme;
+use degenview_pine::outputs::LineStyle;
 use degenview_pine::outputs::style_overrides::{
     StyleAttribute, StyleKind, StyleOverrides, StyleRow,
 };
@@ -15,11 +16,12 @@ use std::collections::HashMap;
 
 const ROW_HEIGHT: f32 = 36.0;
 const GAP: f32 = 10.0;
-const WIDTH_COLUMN: f32 = 78.0;
+const WIDTH_COLUMN: f32 = 54.0;
+const STYLE_COLUMN: f32 = 68.0;
 const COLOR_COLUMN: f32 = 38.0;
 const BUTTON_COLUMN: f32 = 28.0;
-/// The widest line a row offers.
-const WIDTHS: std::ops::RangeInclusive<i64> = 1..=10;
+/// The line widths a row offers, as TradingView does.
+const WIDTHS: [usize; 4] = [1, 2, 3, 4];
 
 pub fn show(
     ui: &mut Ui,
@@ -102,7 +104,10 @@ fn row_view(
     let revert_slot = slot(BUTTON_COLUMN);
     let eye_slot = slot(BUTTON_COLUMN);
     let color_slot = slot(COLOR_COLUMN);
+    let style_slot = slot(STYLE_COLUMN);
     let width_slot = slot(WIDTH_COLUMN);
+    // PlotOutput carries no line style yet; hlines do.
+    let has_line_style = row.kind == StyleKind::Hline;
     let title_right = right + GAP - 8.0;
 
     // The kind's glyph and the title.
@@ -141,35 +146,78 @@ fn row_view(
     };
 
     if let Some(default_width) = row.default_width {
-        let width = style
-            .width(row.kind, row.output_id)
-            .unwrap_or(default_width) as i64;
+        let width = style.width(row.kind, row.output_id).unwrap_or(default_width);
+        let labels: Vec<String> = WIDTHS.iter().map(usize::to_string).collect();
+        let selected = WIDTHS
+            .iter()
+            .position(|candidate| *candidate == width)
+            .unwrap_or(0);
         place(
             ui,
             width_slot,
             Layout::right_to_left(Align::Center),
             &mut |ui| {
                 ui.add_enabled_ui(!hidden, |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    let stepped = kit::stepper(ui, id.with("width"), width, WIDTHS, 1);
-                    ui.label(kit::text(
-                        width.to_string(),
-                        size::SUBHEADLINE + 1.0,
-                        REGULAR,
-                        theme::text_secondary(),
-                    ));
-                    if let Some(value) = stepped {
+                    if let Some(index) =
+                        kit::menu_picker(ui, WIDTH_COLUMN, &labels, selected, true)
+                    {
+                        let value = WIDTHS[index];
                         next = Some(StyleOverrides::setting(
                             overrides.clone(),
                             row.kind,
                             row.output_id,
                             StyleAttribute::Width,
-                            (value as usize != default_width).then(|| value.to_string()),
+                            (value != default_width).then(|| value.to_string()),
                         ));
                     }
                 })
                 .response
                 .on_hover_text(tr!("Line width"));
+            },
+        );
+    }
+
+    if has_line_style {
+        let choices = [LineStyle::Solid, LineStyle::Dashed, LineStyle::Dotted];
+        let labels = ["实线".to_owned(), "虚线".to_owned(), "点线".to_owned()];
+        let current = style.line_style(row.kind, row.output_id).unwrap_or_else(|| {
+            if row.kind == StyleKind::Hline {
+                LineStyle::Dashed
+            } else {
+                LineStyle::Solid
+            }
+        });
+        let selected = choices
+            .iter()
+            .position(|choice| *choice == current)
+            .unwrap_or(0);
+        place(
+            ui,
+            style_slot,
+            Layout::right_to_left(Align::Center),
+            &mut |ui| {
+                ui.add_enabled_ui(!hidden, |ui| {
+                    if let Some(index) =
+                        kit::menu_picker(ui, STYLE_COLUMN, &labels, selected, true)
+                    {
+                        next = Some(StyleOverrides::setting(
+                            overrides.clone(),
+                            row.kind,
+                            row.output_id,
+                            StyleAttribute::LineStyle,
+                            Some(
+                                match choices[index] {
+                                    LineStyle::Dashed => "dashed",
+                                    LineStyle::Dotted => "dotted",
+                                    _ => "solid",
+                                }
+                                .to_owned(),
+                            ),
+                        ));
+                    }
+                })
+                .response
+                .on_hover_text("线型");
             },
         );
     }
