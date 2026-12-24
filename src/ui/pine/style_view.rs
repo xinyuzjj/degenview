@@ -106,6 +106,33 @@ fn sections(ui: &mut Ui, overrides: &HashMap<String, String>) -> Option<HashMap<
             ));
         }
     }
+        let current = overrides
+            .get("output.precision")
+            .and_then(|text| text.parse::<i32>().ok())
+            .unwrap_or(-1);
+        let mut choice = current;
+        egui::ComboBox::from_id_salt("pine-style-precision")
+            .selected_text(if choice < 0 {
+                "系统预设".to_owned()
+            } else {
+                choice.to_string()
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut choice, -1, "系统预设");
+                for digits in 0..=8 {
+                    ui.selectable_value(&mut choice, digits, digits.to_string());
+                }
+            });
+        if choice != current {
+            // shortcut: 精度覆盖只落键，尚未接入价格轴/状态行的格式化
+            let mut raw = overrides.clone();
+            if choice < 0 {
+                raw.remove("output.precision");
+            } else {
+                raw.insert("output.precision".to_owned(), choice.to_string());
+            }
+            next = Some(raw);
+        }
     next
 }
 
