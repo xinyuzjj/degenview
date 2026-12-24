@@ -1600,7 +1600,7 @@ mod tests {
 
     fn plot(values: Vec<Option<f64>>, style: PlotStyle) -> PlotOutput {
         PlotOutput {
-            id: 0,
+            line_style: degenview_pine::outputs::LineStyle::Solid, id: 0,
             title: None,
             values,
             color: 0xFF00_00FF,
@@ -3132,7 +3132,7 @@ mod tests {
         });
         for id in [1, 2] {
             overlay.plots.push(PlotOutput {
-                id,
+                line_style: degenview_pine::outputs::LineStyle::Solid, id,
                 display: 0,
                 ..plot(vec![Some(id as f64 * 100.0); 3], PlotStyle::Line)
             });
@@ -3196,7 +3196,7 @@ mod tests {
         }
 
         let hidden = |id, value, force_overlay| PlotOutput {
-            id,
+            line_style: degenview_pine::outputs::LineStyle::Solid, id,
             display: 0,
             force_overlay,
             ..plot(vec![Some(value); 3], PlotStyle::Line)

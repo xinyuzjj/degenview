@@ -149,8 +149,7 @@ fn row_view(
     let color_slot = slot(COLOR_COLUMN);
     let style_slot = slot(STYLE_COLUMN);
     let width_slot = slot(WIDTH_COLUMN);
-    // PlotOutput carries no line style yet; hlines do.
-    let has_line_style = row.kind == StyleKind::Hline;
+    let has_line_style = matches!(row.kind, StyleKind::Plot | StyleKind::Hline);
     let title_right = right + GAP - 8.0;
 
     // The kind's glyph and the title.

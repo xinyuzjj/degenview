@@ -714,7 +714,7 @@ strategy.entry("L", strategy.long)"#;
             CandleOutput, DISPLAY_ALL, FillAnchors, FillOutput, PlotOutput, PlotStyle,
         };
         let plot = |id: usize, force_overlay: bool| PlotOutput {
-            id,
+            line_style: crate::outputs::LineStyle::Solid, id,
             title: None,
             values: vec![Some(1.0)],
             color: 0,

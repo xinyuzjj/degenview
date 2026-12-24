@@ -388,6 +388,8 @@ pub struct PlotOutput {
     pub color: u32,
     pub line_width: usize,
     pub style: PlotStyle,
+    /// 线条的虚实样式（TV 样式的「线型」）。
+    pub line_style: LineStyle,
     pub colors: Vec<Option<u32>>,
     pub display: u32,
     pub hist_base: f64,

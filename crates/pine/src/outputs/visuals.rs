@@ -164,7 +164,7 @@ fn plot(args: &[Arg], site: usize, state: &mut RuntimeState) -> Result<RuntimeVa
     );
     let color = color_value(b.get("color"), Some(DEFAULT_COLOR)).unwrap_or(0);
     let output = state.plots.entry(site).or_insert_with(|| PlotOutput {
-        id: site,
+        line_style: crate::outputs::LineStyle::Solid, id: site,
         title: text(&b, "title"),
         values: Vec::new(),
         color,

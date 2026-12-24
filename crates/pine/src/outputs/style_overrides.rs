@@ -299,6 +299,9 @@ impl StyleOverrides {
             if let Some(width) = self.width(StyleKind::Plot, plot.id) {
                 plot.line_width = width;
             }
+            if let Some(line_style) = self.line_style(StyleKind::Plot, plot.id) {
+                plot.line_style = line_style;
+            }
         }
 
         for line in &mut result.hlines {
@@ -640,7 +643,7 @@ mod tests {
 
     fn plot(id: usize, color: u32) -> PlotOutput {
         PlotOutput {
-            id,
+            line_style: crate::outputs::LineStyle::Solid, id,
             title: Some(format!("Plot {id}")),
             values: vec![Some(1.0)],
             color,

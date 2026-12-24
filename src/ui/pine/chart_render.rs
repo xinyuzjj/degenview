@@ -480,7 +480,7 @@ impl PineLayer<'_> {
                     painter,
                     &path,
                     Stroke::new(output.line_width as f32, rgba(run_color)),
-                    &[],
+                    dash_pattern(output.line_style),
                 );
                 if output.style == PlotStyle::SteplineDiamond {
                     let radius = (output.line_width as f32 * 2.0).max(DIAMOND_RADIUS);
@@ -1835,7 +1835,7 @@ mod tests {
 
     fn plot_output(values: Vec<Option<f64>>, style: PlotStyle) -> PlotOutput {
         PlotOutput {
-            id: 0,
+            line_style: degenview_pine::outputs::LineStyle::Solid, id: 0,
             title: None,
             values,
             color: 0xFF00_00FF,
