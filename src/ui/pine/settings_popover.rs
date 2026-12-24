@@ -464,7 +464,6 @@ impl PineSettingsPopover {
                 }
             }
             Page::Visibility => {
-                // shortcut: 可见范围只按周期落键并持久化，尚未接入按图表周期过滤实例输出
                 for (code, label) in [
                     ("1m", "1 分钟"),
                     ("3m", "3 分钟"),

@@ -25,6 +25,15 @@ use std::sync::Arc;
 use std::time::Instant;
 use worker::{PineWorker, WorkerConfig, WorkerRequest};
 
+/// Whether `overrides` switch the script off for the chart's timeframe (`visibility.<code>` keys).
+fn hidden_on_timeframe(overrides: &HashMap<String, String>, timeframe: Option<Timeframe>) -> bool {
+    timeframe.is_some_and(|timeframe| {
+        overrides
+            .get(&format!("visibility.{timeframe}"))
+            .is_some_and(|value| value == "false")
+    })
+}
+
 /// Whether a script asks where the chart is scrolled (`chart.left_visible_bar_time` and its
 /// right-hand twin), the only thing about the viewport a run can depend on.
 pub(crate) fn reads_visible_range(source: &str) -> bool {
@@ -433,6 +442,7 @@ impl ChartRuns {
         instances
             .iter()
             .filter(|instance| instance.visible)
+            .filter(|instance| !hidden_on_timeframe(&instance.style_overrides, series.timeframe))
             .filter_map(|instance| {
                 let run = self.runs.get(&instance.id)?;
                 let declared = run.declared.as_ref()?;
@@ -555,7 +565,9 @@ impl ChartRuns {
                 }
             }
             run.restyle(&instance.style_overrides, &bars);
-            if run.declared.is_some() {
+            if run.declared.is_some()
+                && !hidden_on_timeframe(&instance.style_overrides, chart.series.timeframe)
+            {
                 outputs.push((Arc::clone(&run.styled), instance.visual_order, instance.id));
             }
         }

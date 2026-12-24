@@ -30,22 +30,25 @@ pub fn show(
 ) -> Option<HashMap<String, String>> {
     let mut next = None;
     let style = StyleOverrides::new(overrides.clone());
-    kit::card_frame(false)
-        .inner_margin(Margin::ZERO)
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for (index, row) in rows.iter().enumerate() {
-                if index > 0 {
-                    let (line, _) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-                    ui.painter()
-                        .rect_filled(line, 0.0, theme::with_alpha(theme::separator(), 0.5));
+    if !rows.is_empty() {
+        heading(ui, "样式");
+        kit::card_frame(false)
+            .inner_margin(Margin::ZERO)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (index, row) in rows.iter().enumerate() {
+                    if index > 0 {
+                        let (line, _) = ui
+                            .allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                        ui.painter()
+                            .rect_filled(line, 0.0, theme::with_alpha(theme::separator(), 0.5));
+                    }
+                    if let Some(edited) = row_view(ui, row, &style, overrides) {
+                        next = Some(edited);
+                    }
                 }
-                if let Some(edited) = row_view(ui, row, &style, overrides) {
-                    next = Some(edited);
-                }
-            }
-        });
+            });
+    }
     if let Some(edited) = sections(ui, overrides) {
         next = Some(edited);
     }
@@ -69,70 +72,97 @@ pub fn show(
     next
 }
 
+/// A section title above its card.
+fn heading(ui: &mut Ui, title: &str) {
+    ui.add_space(14.0);
+    ui.label(kit::text(
+        title,
+        size::SUBHEADLINE + 1.0,
+        MEDIUM,
+        theme::text_secondary(),
+    ));
+    ui.add_space(6.0);
+}
+
 /// The TV sections below the rows: 图形对象 (whole-object visibility) and 输出值 (price-scale
-/// labels and status-line values). Returns the next overrides when a box was ticked.
+/// labels, status-line values and precision). Returns the next overrides when something changed.
 fn sections(ui: &mut Ui, overrides: &HashMap<String, String>) -> Option<HashMap<String, String>> {
     let style = StyleOverrides::new(overrides.clone());
     let mut next = None;
-    let heading = |ui: &mut Ui, title: &str| {
-        ui.add_space(10.0);
-        ui.label(kit::text(title, size::SUBHEADLINE + 1.0, MEDIUM, theme::text_secondary()));
-    };
     heading(ui, "图形对象");
-    for object in ObjectKind::ALL {
-        let mut visible = !style.object_hidden(object);
-        if ui.checkbox(&mut visible, object.label()).changed() {
-            next = Some(StyleOverrides::setting_object(
-                overrides.clone(),
-                object,
-                !visible,
-            ));
-        }
-    }
+    kit::card_frame(false)
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            for object in ObjectKind::ALL {
+                let mut visible = !style.object_hidden(object);
+                if ui.checkbox(&mut visible, object.label()).changed() {
+                    next = Some(StyleOverrides::setting_object(
+                        overrides.clone(),
+                        object,
+                        !visible,
+                    ));
+                }
+            }
+        });
     heading(ui, "输出值");
-    for (key, title) in [
-        ("output.priceScale.visible", "价格刻度标签"),
-        ("output.statusLine.visible", "状态行值"),
-    ] {
-        let hidden = overrides
-            .get(key)
-            .is_some_and(|value| value == "false");
-        let mut visible = !hidden;
-        if ui.checkbox(&mut visible, title).changed() {
-            next = Some(StyleOverrides::setting_output_value(
-                overrides.clone(),
-                key,
-                !visible,
-            ));
-        }
-    }
-        let current = overrides
-            .get("output.precision")
-            .and_then(|text| text.parse::<i32>().ok())
-            .unwrap_or(-1);
-        let mut choice = current;
-        egui::ComboBox::from_id_salt("pine-style-precision")
-            .selected_text(if choice < 0 {
-                "系统预设".to_owned()
-            } else {
-                choice.to_string()
-            })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut choice, -1, "系统预设");
-                for digits in 0..=8 {
-                    ui.selectable_value(&mut choice, digits, digits.to_string());
+    kit::card_frame(false)
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            for (key, title) in [
+                ("output.priceScale.visible", "价格刻度标签"),
+                ("output.statusLine.visible", "状态行值"),
+            ] {
+                let hidden = overrides
+                    .get(key)
+                    .is_some_and(|value| value == "false");
+                let mut visible = !hidden;
+                if ui.checkbox(&mut visible, title).changed() {
+                    next = Some(StyleOverrides::setting_output_value(
+                        overrides.clone(),
+                        key,
+                        !visible,
+                    ));
+                }
+            }
+            ui.horizontal(|ui| {
+                ui.label(kit::text(
+                    "数值精度",
+                    size::SUBHEADLINE,
+                    REGULAR,
+                    theme::text_secondary(),
+                ));
+                let current = overrides
+                    .get("output.precision")
+                    .and_then(|text| text.parse::<i32>().ok())
+                    .unwrap_or(-1);
+                let mut choice = current;
+                egui::ComboBox::from_id_salt("pine-style-precision")
+                    .width(110.0)
+                    .selected_text(if choice < 0 {
+                        "系统预设".to_owned()
+                    } else {
+                        choice.to_string()
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut choice, -1, "系统预设");
+                        for digits in 0..=8 {
+                            ui.selectable_value(&mut choice, digits, digits.to_string());
+                        }
+                    });
+                if choice != current {
+                    // shortcut: 精度覆盖只落键，尚未接入价格轴/状态行的格式化
+                    let mut raw = overrides.clone();
+                    if choice < 0 {
+                        raw.remove("output.precision");
+                    } else {
+                        raw.insert("output.precision".to_owned(), choice.to_string());
+                    }
+                    next = Some(raw);
                 }
             });
-        if choice != current {
-            // shortcut: 精度覆盖只落键，尚未接入价格轴/状态行的格式化
-            let mut raw = overrides.clone();
-            if choice < 0 {
-                raw.remove("output.precision");
-            } else {
-                raw.insert("output.precision".to_owned(), choice.to_string());
-            }
-            next = Some(raw);
-        }
+        });
     next
 }
 

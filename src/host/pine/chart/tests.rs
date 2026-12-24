@@ -430,6 +430,27 @@ fn stored_output_is_only_handed_out_for_the_series_it_was_drawn_on() {
     assert!(stored[0].0.plots.is_empty() && stored[0].0.overlay);
 }
 
+#[test]
+fn a_script_hidden_on_the_chart_timeframe_draws_nothing_there() {
+    let ctx = egui::Context::default();
+    let symbol = symbol();
+    let bars = hourly(30);
+    let mut runs = ChartRuns::default();
+    let mut instance = PineInstance::new(1, None, "Plain", PLAIN);
+    instance
+        .style_overrides
+        .insert("visibility.1h".into(), "false".into());
+    let instances = vec![instance];
+    let hours = frame_in(&bars, &symbol, Timeframe::HOUR_1);
+    wait(&mut runs, &hours, &instances, 1);
+    assert!(runs.status(1).is_some(), "the run still computes");
+    assert!(runs.update(&ctx, &hours, &instances).is_empty());
+    assert!(runs.last_outputs(&instances, &hours.series, &bars).is_empty());
+    // Still drawn on another timeframe.
+    let minutes = frame_in(&bars, &symbol, Timeframe::MINUTE_15);
+    assert_eq!(runs.last_outputs(&instances, &minutes.series, &bars).len(), 1);
+}
+
 /// Fails on the sixth bar, after drawing a label on the third.
 const HALTS: &str = "//@version=6\nindicator(\"Halts\", overlay = true)\n\
     if bar_index == 2\n    label.new(bar_index, high, \"here\")\n\
