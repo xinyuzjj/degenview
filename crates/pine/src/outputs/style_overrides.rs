@@ -5,7 +5,10 @@
 //! 8-digit RRGGBBAA hex string and `width` as an integer. A missing key means "as the script has
 //! it", and a key that matches no output is ignored.
 
-use super::{ColorOutput, DISPLAY_PANE, DISPLAY_STATUS_LINE, LineStyle, MarkerKind, PlotStyle};
+use super::{
+    ColorOutput, DISPLAY_PANE, DISPLAY_PRICE_SCALE, DISPLAY_STATUS_LINE, LineStyle, MarkerKind,
+    PlotStyle,
+};
 use crate::compiler::program::VisualOutput;
 use std::collections::HashMap;
 
@@ -37,6 +40,37 @@ impl StyleKind {
             Self::CandleBorder => "candleborder",
             Self::Bgcolor => "bgcolor",
             Self::Barcolor => "barcolor",
+        }
+    }
+}
+
+/// The script-wide drawing objects the Style page can hide.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ObjectKind {
+    Boxes,
+    PaneLabels,
+    Lines,
+    Tables,
+}
+
+impl ObjectKind {
+    pub const ALL: [Self; 4] = [Self::Boxes, Self::PaneLabels, Self::Lines, Self::Tables];
+
+    pub fn raw_value(self) -> &'static str {
+        match self {
+            Self::Boxes => "boxes",
+            Self::PaneLabels => "paneLabels",
+            Self::Lines => "lines",
+            Self::Tables => "tables",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Boxes => "方框",
+            Self::PaneLabels => "面板标签",
+            Self::Lines => "线条",
+            Self::Tables => "表格",
         }
     }
 }
@@ -93,6 +127,56 @@ impl StyleOverrides {
             .get(&Self::key(kind, id, StyleAttribute::Width))
             .and_then(|value| value.parse::<usize>().ok())
             .map(|width| width.clamp(1, 20))
+    }
+
+    /// Whether the script-wide object kind is switched off.
+    pub fn object_hidden(&self, object: ObjectKind) -> bool {
+        self.raw
+            .get(&format!("objects.{}.visible", object.raw_value()))
+            .is_some_and(|value| value == "false")
+    }
+
+    /// `raw` with one object kind shown or hidden.
+    pub fn setting_object(
+        mut raw: HashMap<String, String>,
+        object: ObjectKind,
+        hidden: bool,
+    ) -> HashMap<String, String> {
+        let key = format!("objects.{}.visible", object.raw_value());
+        if hidden {
+            raw.insert(key, "false".to_owned());
+        } else {
+            raw.remove(&key);
+        }
+        raw
+    }
+
+    /// Whether the outputs' price-scale labels are switched off.
+    pub fn price_scale_hidden(&self) -> bool {
+        self.raw
+            .get("output.priceScale.visible")
+            .is_some_and(|value| value == "false")
+    }
+
+    /// Whether the outputs' status-line values are switched off.
+    pub fn status_line_hidden(&self) -> bool {
+        self.raw
+            .get("output.statusLine.visible")
+            .is_some_and(|value| value == "false")
+    }
+
+    /// `raw` with the price-scale or status-line output value switched on or off.
+    pub fn setting_output_value(
+        mut raw: HashMap<String, String>,
+        key: &str,
+        hidden: bool,
+    ) -> HashMap<String, String> {
+        if hidden {
+            raw.insert(key.to_owned(), "false".to_owned());
+        } else {
+            raw.remove(key);
+        }
+        raw
     }
 
     /// The line style set for a row: `solid`, `dashed` or `dotted`; `None` when unset.
@@ -153,7 +237,11 @@ impl StyleOverrides {
     pub fn pruned(raw: HashMap<String, String>, rows: &[StyleRow]) -> HashMap<String, String> {
         let prefixes: Vec<String> = rows.iter().map(|row| row.id() + ".").collect();
         raw.into_iter()
-            .filter(|(key, _)| prefixes.iter().any(|prefix| key.starts_with(prefix)))
+            .filter(|(key, _)| {
+                prefixes.iter().any(|prefix| key.starts_with(prefix))
+                    || key.starts_with("objects.")
+                    || key.starts_with("output.")
+            })
             .collect()
     }
 
@@ -165,6 +253,35 @@ impl StyleOverrides {
             return output.clone();
         }
         let mut result = output.clone();
+        if self.object_hidden(ObjectKind::Boxes) {
+            result.boxes.clear();
+        }
+        if self.object_hidden(ObjectKind::PaneLabels) {
+            result.labels.clear();
+        }
+        if self.object_hidden(ObjectKind::Lines) {
+            result.lines.clear();
+            result.polylines.clear();
+            result.linefills.clear();
+        }
+        if self.object_hidden(ObjectKind::Tables) {
+            result.tables.clear();
+        }
+        let hiding_price = self.price_scale_hidden();
+        let hiding_status = self.status_line_hidden();
+        if hiding_price || hiding_status {
+            let mask = (if hiding_price { DISPLAY_PRICE_SCALE } else { 0 })
+                | (if hiding_status { DISPLAY_STATUS_LINE } else { 0 });
+            for plot in &mut result.plots {
+                plot.display &= !mask;
+            }
+            for line in &mut result.hlines {
+                line.display &= !mask;
+            }
+            for marker in &mut result.markers {
+                marker.display &= !mask;
+            }
+        }
 
         for plot in &mut result.plots {
             if self.is_hidden(StyleKind::Plot, plot.id) {

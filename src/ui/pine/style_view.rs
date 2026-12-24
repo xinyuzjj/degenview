@@ -9,7 +9,7 @@ use crate::ui::kit::{self, MEDIUM, REGULAR, size};
 use crate::ui::theme;
 use degenview_pine::outputs::LineStyle;
 use degenview_pine::outputs::style_overrides::{
-    StyleAttribute, StyleKind, StyleOverrides, StyleRow,
+    ObjectKind, StyleAttribute, StyleKind, StyleOverrides, StyleRow,
 };
 use eframe::egui::{self, Align, Id, Layout, Margin, Rect, Sense, Ui, UiBuilder, vec2};
 use std::collections::HashMap;
@@ -46,6 +46,9 @@ pub fn show(
                 }
             }
         });
+    if let Some(edited) = sections(ui, overrides) {
+        next = Some(edited);
+    }
     if has_per_bar_rows(rows) {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -62,6 +65,46 @@ pub fn show(
                 .wrap(),
             );
         });
+    }
+    next
+}
+
+/// The TV sections below the rows: 图形对象 (whole-object visibility) and 输出值 (price-scale
+/// labels and status-line values). Returns the next overrides when a box was ticked.
+fn sections(ui: &mut Ui, overrides: &HashMap<String, String>) -> Option<HashMap<String, String>> {
+    let style = StyleOverrides::new(overrides.clone());
+    let mut next = None;
+    let heading = |ui: &mut Ui, title: &str| {
+        ui.add_space(10.0);
+        ui.label(kit::text(title, size::SUBHEADLINE + 1.0, MEDIUM, theme::text_secondary()));
+    };
+    heading(ui, "图形对象");
+    for object in ObjectKind::ALL {
+        let mut visible = !style.object_hidden(object);
+        if ui.checkbox(&mut visible, object.label()).changed() {
+            next = Some(StyleOverrides::setting_object(
+                overrides.clone(),
+                object,
+                !visible,
+            ));
+        }
+    }
+    heading(ui, "输出值");
+    for (key, title) in [
+        ("output.priceScale.visible", "价格刻度标签"),
+        ("output.statusLine.visible", "状态行值"),
+    ] {
+        let hidden = overrides
+            .get(key)
+            .is_some_and(|value| value == "false");
+        let mut visible = !hidden;
+        if ui.checkbox(&mut visible, title).changed() {
+            next = Some(StyleOverrides::setting_output_value(
+                overrides.clone(),
+                key,
+                !visible,
+            ));
+        }
     }
     next
 }
@@ -254,24 +297,22 @@ fn row_view(
         );
     }
 
-    let eye_label = if hidden {
-        tr!("Show {output}", output = row.title)
-    } else {
-        tr!("Hide {output}", output = row.title)
-    };
     place(
         ui,
         eye_slot,
         Layout::centered_and_justified(egui::Direction::LeftToRight),
         &mut |ui| {
-            let eye = if hidden { Icon::EyeSlash } else { Icon::Eye };
-            if icons::button(ui, eye, 24.0, theme::text_secondary(), &eye_label).clicked() {
+            let mut visible = !hidden;
+            if ui
+                .add(egui::Checkbox::without_text(&mut visible))
+                .changed()
+            {
                 next = Some(StyleOverrides::setting(
                     overrides.clone(),
                     row.kind,
                     row.output_id,
                     StyleAttribute::Visible,
-                    (!hidden).then(|| "false".to_owned()),
+                    (!visible).then(|| "false".to_owned()),
                 ));
             }
         },
