@@ -54,6 +54,7 @@ fn page_height(window_height: f32, switcher: bool) -> f32 {
 enum Page {
     Inputs,
     Style,
+    Visibility,
 }
 
 /// What the popover wants after a frame.
@@ -311,6 +312,12 @@ impl PineSettingsPopover {
                         icon: Icon::Palette,
                         count: self.rows.len(),
                     },
+                    kit::TabItem {
+                        value: Page::Visibility,
+                        title: "可见范围",
+                        icon: Icon::Eye,
+                        count: 0,
+                    },
                 ],
                 &mut self.page,
             );
@@ -427,7 +434,8 @@ impl PineSettingsPopover {
     /// A script with neither shows the (empty) inputs page.
     fn visible_page(&self) -> Page {
         match (self.has_inputs(), self.has_style()) {
-            (false, true) => Page::Style,
+            (false, true) if self.page != Page::Visibility => Page::Style,
+            (false, true) => Page::Visibility,
             (true, false) | (false, false) => Page::Inputs,
             (true, true) => self.page,
         }
@@ -453,6 +461,31 @@ impl PineSettingsPopover {
                 let edits = inputs::cards(ui, &self.schema, &self.inputs, self.compact, |_| true);
                 for edit in edits {
                     values::apply_edit(&mut self.inputs, &self.schema, edit);
+                }
+            }
+            Page::Visibility => {
+                // shortcut: 可见范围只按周期落键并持久化，尚未接入按图表周期过滤实例输出
+                for (code, label) in [
+                    ("1m", "1 分钟"),
+                    ("3m", "3 分钟"),
+                    ("5m", "5 分钟"),
+                    ("15m", "15 分钟"),
+                    ("30m", "30 分钟"),
+                    ("1h", "1 小时"),
+                    ("4h", "4 小时"),
+                    ("1D", "日线"),
+                    ("1W", "周线"),
+                    ("1M", "月线"),
+                ] {
+                    let key = format!("visibility.{code}");
+                    let mut shown = self.style.get(&key).is_none_or(|v| v != "false");
+                    if ui.checkbox(&mut shown, label).changed() {
+                        if shown {
+                            self.style.remove(&key);
+                        } else {
+                            self.style.insert(key, "false".to_owned());
+                        }
+                    }
                 }
             }
         }

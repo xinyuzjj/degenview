@@ -250,6 +250,7 @@ impl StyleOverrides {
                 prefixes.iter().any(|prefix| key.starts_with(prefix))
                     || key.starts_with("objects.")
                     || key.starts_with("output.")
+                    || key.starts_with("visibility.")
             })
             .collect()
     }
