@@ -1,6 +1,7 @@
 //! What a marker of economic releases says: each release's time, name and figures, oldest first,
 //! as TradingView lists them.
 
+use super::{display_name, figures};
 use crate::i18n::tr;
 use crate::model::chart::events::EventRef;
 use crate::model::chart::moment_format;
@@ -106,7 +107,7 @@ fn entry(ui: &mut Ui, known: Known, release: &EconomicEvent) {
         ui.add_space(6.0);
         ui.add(
             egui::Label::new(kit::text(
-                release.name.as_str(),
+                &display_name(release),
                 kit::size::CALLOUT,
                 kit::SEMIBOLD,
                 theme::text_primary(),

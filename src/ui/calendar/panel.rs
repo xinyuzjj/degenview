@@ -9,6 +9,7 @@ use crate::ui::icons::{self, Icon};
 use crate::ui::kit::date_picker;
 use crate::ui::kit::{self, MenuRow};
 use crate::ui::theme;
+use super::display_name;
 use degenview_calendar::week::{self, Filters};
 use degenview_calendar::{Country, EconomicEvent, Sector};
 use degenview_market_core::calendar::{civil_from_days, days_from_civil};
@@ -486,7 +487,7 @@ fn row(ui: &mut Ui, release: &EconomicEvent, now_ms: i64, time_width: f32) {
                     ui.set_width(ui.available_width());
                     ui.add(
                         egui::Label::new(kit::text(
-                            release.name.as_str(),
+                            &display_name(release),
                             kit::size::CALLOUT,
                             kit::MEDIUM,
                             theme::text_primary(),

@@ -9,7 +9,7 @@ use crate::i18n::tr;
 use crate::service::image::icon;
 use crate::ui::{kit, theme};
 use degenview_calendar::{EconomicEvent, Importance};
-use eframe::egui::{self, Rect, Sense, Ui, Vec2, pos2};
+use eframe::egui::{self, Color32, Rect, Sense, Ui, Vec2, pos2};
 
 const FLAG: f32 = 14.0;
 
@@ -50,6 +50,36 @@ fn importance_bars(ui: &mut Ui, importance: Importance) {
     response.on_hover_text(tip);
 }
 
+/// The release's name in Chinese when the interface is Chinese and the name is known.
+fn display_name(release: &EconomicEvent) -> String {
+    if crate::i18n::current().tag().starts_with("zh") {
+        if let Some(chinese) = degenview_calendar::naming::chinese_name(&release.name) {
+            return chinese;
+        }
+    }
+    release.name.clone()
+}
+
+/// What the actual against the forecast reads as for risk assets, in the interface's language.
+fn direction_text(direction: degenview_calendar::naming::Direction) -> (&'static str, Color32) {
+    use degenview_calendar::naming::Direction;
+    let chinese = crate::i18n::current().tag().starts_with("zh");
+    match direction {
+        Direction::Bullish => (
+            if chinese { "偏多" } else { "Bullish" },
+            theme::up(),
+        ),
+        Direction::Bearish => (
+            if chinese { "偏空" } else { "Bearish" },
+            theme::down(),
+        ),
+        Direction::Flat => (
+            if chinese { "符合预期" } else { "In line" },
+            theme::text_secondary(),
+        ),
+    }
+}
+
 /// Actual, forecast and prior in three columns. Nothing for a speech or a meeting, which has
 /// none, and no actual before `now_ms` has reached the release: a replay has none for what came
 /// out later.
@@ -81,4 +111,38 @@ fn figures(ui: &mut Ui, release: &EconomicEvent, now_ms: i64) {
             ));
         }
     });
+    let known = degenview_calendar::naming::direction(
+        &release.name,
+        release.sector,
+        actual,
+        release.forecast,
+        release.digits,
+    );
+    let outlook = degenview_calendar::naming::outlook(
+        &release.name,
+        release.sector,
+        release.forecast,
+        release.prior,
+        release.digits,
+    );
+    if let Some(direction) = known.or(outlook) {
+        let (mut text, color) = direction_text(direction);
+        if known.is_none() {
+            text = if crate::i18n::current().tag().starts_with("zh") {
+                match direction {
+                    degenview_calendar::naming::Direction::Bullish => "预期偏多",
+                    degenview_calendar::naming::Direction::Bearish => "预期偏空",
+                    degenview_calendar::naming::Direction::Flat => "预期持平",
+                }
+            } else {
+                match direction {
+                    degenview_calendar::naming::Direction::Bullish => "Forecast leans bullish",
+                    degenview_calendar::naming::Direction::Bearish => "Forecast leans bearish",
+                    degenview_calendar::naming::Direction::Flat => "Forecast in line",
+                }
+            };
+        }
+        ui.add_space(4.0);
+        ui.label(kit::text(text, kit::size::SUBHEADLINE, kit::MEDIUM, color));
+    }
 }

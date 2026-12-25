@@ -5,6 +5,7 @@
 
 pub mod biquote;
 pub mod concern;
+pub mod naming;
 pub mod placement;
 pub mod refresh;
 mod release;
