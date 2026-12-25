@@ -883,6 +883,7 @@ fn a_legend_rows_menu_offers_what_its_indicator_can_do() {
             "Visual order",
             "Source code",
             "Reset points…",
+            "Auto (fits data to screen)",
             "Create Alert",
             "Pine logs",
             "Show",

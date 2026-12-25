@@ -642,6 +642,12 @@ impl ChartCard {
         self.viewport.vertical.reset();
     }
 
+    /// Fit a script pane's value scale back to the data on screen: dropping the dragged or
+    /// stretched range it was holding.
+    pub fn fit_pane_scale(&mut self, instance: u64) {
+        self.pane_vertical.remove(&instance);
+    }
+
     /// TradingView's "Auto": fitting the data to the screen turns it off by pinning the range as
     /// drawn, and a pinned or stretched range turns it back on. Before the first frame there is
     /// no range to pin, so the scale stays automatic.

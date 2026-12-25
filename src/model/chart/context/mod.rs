@@ -319,6 +319,8 @@ pub enum Command {
     OpenFinancials,
     ResetChartView,
     PaneSettings(u64),
+    /// Fit a script pane's value scale back to the data on screen.
+    PaneFitScale(u64),
     /// Ask for every point of a pane's script again.
     PaneResetPoints(u64),
     PaneToggle(u64),
@@ -730,6 +732,10 @@ fn indicator(key: IndicatorKey, facts: &Facts) -> Vec<Entry> {
                 tr!("Reset points…"),
             ));
         }
+        script.push(Item::new(
+            Command::PaneFitScale(instance),
+            tr!("Auto (fits data to screen)"),
+        ));
         script.push(Item::new(
             Command::AddPineAlert(instance),
             tr!("Create Alert"),
@@ -1212,6 +1218,10 @@ fn pane(instance: u64, facts: &Facts) -> Vec<Entry> {
         .has_points
         .then(|| Item::new(Command::PaneResetPoints(instance), tr!("Reset points…")));
     let mut script = vec![
+        Item::new(
+            Command::PaneFitScale(instance),
+            tr!("Auto (fits data to screen)"),
+        ),
         Item::new(
             Command::PaneSettings(instance),
             tr!("{name} settings…", name = pane.name),

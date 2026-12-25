@@ -757,6 +757,7 @@ impl ChartWorkspace {
             }
             Command::PaneToggle(instance) => self.toggle_script(chart_id, instance),
             Command::PaneResetPoints(instance) => self.reset_points(chart_id, instance),
+            Command::PaneFitScale(instance) => self.charts[index].chart.fit_pane_scale(instance),
             Command::PaneRemove(instance) => {
                 self.edit_script(chart_id, &ScriptCommand::Remove(instance));
             }
