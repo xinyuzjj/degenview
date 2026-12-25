@@ -628,6 +628,14 @@ fn tab_walks_the_market_tabs_and_each_narrows_the_list() {
     assert_eq!(rig.names(), ["BTC — Grayscale Bitcoin Mini Trust"]);
     rig.key(Key::Tab, Modifiers::NONE);
     rig.settle();
+    assert_eq!(rig.picker.scope, Scope::ChinaStocks);
+    assert!(rig.names().is_empty());
+    rig.key(Key::Tab, Modifiers::NONE);
+    rig.settle();
+    assert_eq!(rig.picker.scope, Scope::ChinaFutures);
+    assert!(rig.names().is_empty());
+    rig.key(Key::Tab, Modifiers::NONE);
+    rig.settle();
     assert_eq!(rig.picker.scope, Scope::Etfs);
     assert!(rig.names().is_empty());
     rig.key(Key::Tab, Modifiers::NONE);
@@ -973,7 +981,7 @@ fn a_missing_oanda_login_prompts_only_where_oanda_is_the_venue() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, BingX, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Interactive Brokers, Vietcap, Moscow Exchange, Tiingo, Oanda, Twelve Data, biquote, and Deriv."),
+            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, BingX, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Interactive Brokers, Vietcap, Moscow Exchange, Tencent, Sina Finance, Tiingo, Oanda, Twelve Data, biquote, and Deriv."),
         "{shown:?}"
     );
     assert!(
@@ -1948,7 +1956,7 @@ fn a_venue_nothing_serves_is_named_and_the_symbol_searched_everywhere() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "POLONIEX isn't supported. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, BingX, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Interactive Brokers, Vietcap, Moscow Exchange, Tiingo, Oanda, Twelve Data, biquote, and Deriv."),
+            == "POLONIEX isn't supported. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, BingX, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Interactive Brokers, Vietcap, Moscow Exchange, Tencent, Sina Finance, Tiingo, Oanda, Twelve Data, biquote, and Deriv."),
         "{shown:?}"
     );
     assert!(
@@ -1965,7 +1973,7 @@ fn a_plain_miss_lists_the_venues_that_were_searched() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, BingX, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Interactive Brokers, Vietcap, Moscow Exchange, Tiingo, Oanda, Twelve Data, biquote, and Deriv."),
+            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, BingX, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Interactive Brokers, Vietcap, Moscow Exchange, Tencent, Sina Finance, Tiingo, Oanda, Twelve Data, biquote, and Deriv."),
         "{shown:?}"
     );
     rig.picker.set_venue(Some(DataSource::Coinbase));
@@ -2047,9 +2055,11 @@ fn comparing_offers_only_the_tabs_whose_markets_can_be_drawn_over_a_chart() {
         seen.push(rig.picker.scope);
     }
     assert_eq!(
-        seen[..9],
+        seen[..11],
         [
             Scope::Stocks,
+            Scope::ChinaStocks,
+            Scope::ChinaFutures,
             Scope::Etfs,
             Scope::Indices,
             Scope::Crypto,

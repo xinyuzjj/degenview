@@ -185,6 +185,13 @@ impl Scope {
         if PREDICTION_PROVIDERS.contains(&source) {
             return false;
         }
+        // The mainland tabs hold only their own mainland venues, not whatever else lists shares.
+        if matches!(self, Self::ChinaStocks) {
+            return matches!(source, DataSource::Tencent | DataSource::Sina);
+        }
+        if matches!(self, Self::ChinaFutures) {
+            return source == DataSource::Tencent;
+        }
         // biquote lists every kind of market but futures; [`Self::shows`] sorts them.
         if source == DataSource::Biquote {
             return !matches!(
@@ -1204,6 +1211,8 @@ mod tests {
             [
                 Scope::All,
                 Scope::Stocks,
+                Scope::ChinaStocks,
+                Scope::ChinaFutures,
                 Scope::Etfs,
                 Scope::Indices,
                 Scope::Crypto,
@@ -1252,6 +1261,8 @@ mod tests {
                 DataSource::Ibkr,
                 DataSource::Vci,
                 DataSource::Moex,
+                DataSource::Tencent,
+                DataSource::Sina,
                 DataSource::TwelveData,
                 DataSource::Biquote
             ]
@@ -1280,6 +1291,8 @@ mod tests {
                 DataSource::CryptoCap,
                 DataSource::Yahoo,
                 DataSource::Vci,
+                DataSource::Tencent,
+                DataSource::Sina,
                 DataSource::Tiingo,
                 DataSource::Oanda,
                 DataSource::Biquote,
@@ -1383,6 +1396,8 @@ mod tests {
             DataSource::Ibkr,
             DataSource::Vci,
             DataSource::Moex,
+            DataSource::Tencent,
+            DataSource::Sina,
             DataSource::Oanda,
             DataSource::Tiingo,
             DataSource::TwelveData,

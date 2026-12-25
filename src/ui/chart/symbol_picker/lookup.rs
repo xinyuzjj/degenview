@@ -394,6 +394,8 @@ mod tests {
                 "Interactive Brokers",
                 "Vietcap",
                 "Moscow Exchange",
+                "Tencent",
+                "Sina Finance",
                 "Tiingo",
                 "Oanda",
                 "Twelve Data",
@@ -413,6 +415,8 @@ mod tests {
                 "Interactive Brokers",
                 "Vietcap",
                 "Moscow Exchange",
+                "Tencent",
+                "Sina Finance",
                 "Twelve Data",
                 "biquote"
             ]
