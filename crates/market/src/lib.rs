@@ -45,6 +45,7 @@ mod paging;
 pub mod ports;
 pub mod retry;
 mod robinhood;
+mod sina;
 pub mod tiingo;
 mod tencent;
 mod twelvedata;

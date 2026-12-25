@@ -7,12 +7,12 @@
 
 mod klines;
 mod quotes;
-mod search;
-mod wire;
+pub(crate) mod search;
+pub(crate) mod wire;
 
 use super::ports::clock::Clock;
 use super::ports::context::MarketContext;
-use super::ports::http::Http;
+use super::ports::http::{Http, Pace};
 use super::venue::Venue;
 use super::venue::candles::Candles;
 use super::venue::info::{Caching, VenueInfo};
@@ -39,7 +39,7 @@ impl Tencent {
 static INFO: VenueInfo = VenueInfo {
     id: DataSource::Tencent,
     caching: Caching::Always(Duration::ZERO),
-    pace: None,
+    pace: Some(Pace::Tencent),
 };
 
 impl Venue for Tencent {

@@ -198,7 +198,7 @@ pub fn of(source: DataSource) -> &'static dyn SymbolGrammar {
         DataSource::Tiingo => &tiingo::Grammar,
         DataSource::TwelveData => &twelvedata::Grammar,
         DataSource::Vci => &vci::Grammar,
-        DataSource::Tencent => &tencent::Grammar,
+        DataSource::Tencent | DataSource::Sina => &tencent::Grammar,
     }
 }
 

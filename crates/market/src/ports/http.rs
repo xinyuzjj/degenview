@@ -77,6 +77,11 @@ pub enum Pace {
     TwelveData {
         per_minute: u16,
     },
+    /// Tencent's quote and kline hosts: no published limit, but four requests a second (a 250 ms
+    /// gap) keeps a full-history download and a watchlist refresh well short of a block.
+    Tencent,
+    /// Sina Finance: one request a second, the pace its free endpoints are meant to be read at.
+    Sina,
 }
 
 impl Pace {

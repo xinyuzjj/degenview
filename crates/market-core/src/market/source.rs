@@ -77,6 +77,9 @@ pub enum DataSource {
     Moex,
     /// Tencent (腾讯): the mainland's listed shares and indices, with no key.
     Tencent,
+    /// Sina Finance (新浪财经): mainland A-share daily bars at raw (unadjusted) prices, with no
+    /// key, for long history and when Tencent is unreachable.
+    Sina,
     /// TradingView's `CRYPTOCAP`: the whole crypto market's cap and its dominances.
     CryptoCap,
     Polymarket,
@@ -122,6 +125,7 @@ impl DataSource {
             Self::Vci => "Vietcap",
             Self::Moex => "Moscow Exchange",
             Self::Tencent => "Tencent",
+            Self::Sina => "Sina Finance",
             Self::CryptoCap => "CRYPTOCAP",
             Self::Polymarket => "Polymarket",
             Self::Kalshi => "Kalshi",
@@ -164,6 +168,7 @@ impl DataSource {
             Self::Vci => "VCI",
             Self::Moex => "MOEX",
             Self::Tencent => "TENCENT",
+            Self::Sina => "SINA",
             Self::CryptoCap => "CRYPTOCAP",
             Self::Polymarket => "POLYMARKET",
             Self::Kalshi => "KALSHI",
@@ -174,7 +179,7 @@ impl DataSource {
     }
 
     /// Every source, in the order the pickers list them.
-    pub const ALL: [DataSource; 36] = [
+    pub const ALL: [DataSource; 37] = [
         DataSource::Binance,
         DataSource::Coinbase,
         DataSource::Okx,
@@ -205,6 +210,7 @@ impl DataSource {
         DataSource::Vci,
         DataSource::Moex,
         DataSource::Tencent,
+        DataSource::Sina,
         DataSource::CryptoCap,
         DataSource::Polymarket,
         DataSource::Kalshi,
@@ -256,6 +262,7 @@ impl DataSource {
             | Self::Vci
             | Self::Moex
             | Self::Tencent
+            | Self::Sina
             | Self::Oanda
             | Self::Tiingo
             | Self::TwelveData
@@ -487,9 +494,13 @@ impl DataSource {
             Self::Biquote => Some(biquote::class(symbol.trim())),
             // Shares and indices by their codes; everything else (the mainland futures) is not a
             // share: filed under `Forex`, the one class that is neither stock nor index here.
-            Self::Tencent if grammar::tencent::is_index(symbol) => Some(biquote::Class::Index),
-            Self::Tencent if grammar::tencent::is_stock_code(symbol) => Some(biquote::Class::Stock),
-            Self::Tencent => Some(biquote::Class::Forex),
+            Self::Tencent | Self::Sina if grammar::tencent::is_index(symbol) => {
+                Some(biquote::Class::Index)
+            }
+            Self::Tencent | Self::Sina if grammar::tencent::is_stock_code(symbol) => {
+                Some(biquote::Class::Stock)
+            }
+            Self::Tencent | Self::Sina => Some(biquote::Class::Forex),
             Self::TwelveData => Some(twelvedata::class(symbol.trim())),
             Self::DxFeed => Some(dxfeed::class(symbol.trim())),
             _ => None,
@@ -558,7 +569,8 @@ impl DataSource {
         self.index(symbol).is_some()
             || self == Self::Deriv
             || self.is_vci_index(symbol)
-            || (self == Self::Tencent && grammar::tencent::is_index(symbol))
+            || (matches!(self, Self::Tencent | Self::Sina)
+                && grammar::tencent::is_index(symbol))
             || self.crypto_cap(symbol).is_some()
             || self.market_class(symbol) == Some(biquote::Class::Index)
             || self.is_index_cfd(symbol)
@@ -676,6 +688,7 @@ impl DataSource {
                 | Self::Ibkr
                 | Self::TwelveData
                 | Self::Tencent
+                | Self::Sina
                 | Self::DxFeed
                 | Self::Vci
                 | Self::Moex
@@ -846,6 +859,7 @@ impl DataSource {
             | Self::Vci
             | Self::Moex
             | Self::Tencent
+            | Self::Sina
             | Self::Oanda
             | Self::Tiingo
             | Self::TwelveData
@@ -954,7 +968,7 @@ impl DataSource {
         if self == Self::Moex {
             return "RUB".to_owned();
         }
-        if self == Self::Tencent {
+        if matches!(self, Self::Tencent | Self::Sina) {
             return "CNY".to_owned();
         }
         self.quote_asset(symbol).unwrap_or_else(|| "USD".to_owned())

@@ -145,7 +145,8 @@ impl Directory {
             | DataSource::Ibkr
             | DataSource::Vci
             | DataSource::Moex
-            | DataSource::Tencent => AssetNames {
+            | DataSource::Tencent
+            | DataSource::Sina => AssetNames {
                 base: result
                     .company()
                     .map(company_name)

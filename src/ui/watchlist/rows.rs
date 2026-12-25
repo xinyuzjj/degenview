@@ -108,7 +108,7 @@ pub fn icon_base_symbol(item: &WatchlistInstrument) -> String {
         | DataSource::Ibkr
         | DataSource::CryptoCap
         | DataSource::Custom => symbol.to_uppercase(),
-        source @ (DataSource::Vci | DataSource::Moex | DataSource::Tencent) => {
+        source @ (DataSource::Vci | DataSource::Moex | DataSource::Tencent | DataSource::Sina) => {
             source.display_symbol(symbol)
         }
         DataSource::CoinMarketCap => "CMC".to_owned(),

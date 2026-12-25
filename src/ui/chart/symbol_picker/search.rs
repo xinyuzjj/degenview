@@ -44,7 +44,7 @@ const RELATED_LIMIT: usize = 6;
 
 /// The markets the picker lists, in the order the providers are asked (and so the order exchanges
 /// that list the same market appear in).
-pub const PROVIDERS: [DataSource; 31] = [
+pub const PROVIDERS: [DataSource; 32] = [
     DataSource::Binance,
     DataSource::Coinbase,
     DataSource::Okx,
@@ -73,6 +73,9 @@ pub const PROVIDERS: [DataSource; 31] = [
     DataSource::Vci,
     DataSource::Moex,
     DataSource::Tencent,
+    // The same mainland codes at raw daily prices; asked after Tencent so one search keeps
+    // Tencent's hit (see the dedupe in `SymbolSearch::listing`).
+    DataSource::Sina,
     // Tiingo's free plan serves every country; Oanda only the ones it opens accounts in.
     DataSource::Tiingo,
     DataSource::Oanda,
@@ -208,12 +211,14 @@ impl Scope {
         match self {
             Self::All | Self::Watchlists => opens_as_market(source),
             Self::Stocks => source.lists_stocks(),
-            Self::ChinaStocks | Self::ChinaFutures => source == DataSource::Tencent,
+            Self::ChinaStocks => matches!(source, DataSource::Tencent | DataSource::Sina),
+            Self::ChinaFutures => source == DataSource::Tencent,
             Self::Etfs => source.trades_us_session(),
             Self::Indices => {
                 source == DataSource::Yahoo
                     || source == DataSource::Vci
                     || source == DataSource::Tencent
+                    || source == DataSource::Sina
                     || source.is_forex()
                     || source == DataSource::CryptoCap
                     || source == DataSource::Deriv
@@ -656,6 +661,7 @@ pub fn venue_group(source: DataSource) -> &'static str {
         | DataSource::Vci
         | DataSource::Moex
         | DataSource::Tencent
+        | DataSource::Sina
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::TwelveData
@@ -708,7 +714,8 @@ pub fn trading_kind(result: &SearchResult) -> &'static str {
         | DataSource::Yahoo
         | DataSource::Ibkr
         | DataSource::Vci
-        | DataSource::Moex => {
+        | DataSource::Moex
+        | DataSource::Sina => {
             tr!("Stock")
         }
         DataSource::Biquote | DataSource::TwelveData | DataSource::DxFeed
@@ -884,6 +891,18 @@ impl SymbolSearch {
         } else {
             rank::merge_ranked(groups, &lookup.query)
         };
+        // Sina lists the same mainland codes as Tencent: a combined search keeps Tencent's hit,
+        // so only a search narrowed to Sina (the venue pull-down or a `SINA:` prefix) lists it.
+        let tencent: std::collections::HashSet<String> = results
+            .iter()
+            .filter(|result| result.source == DataSource::Tencent)
+            .map(|result| result.full_symbol.clone())
+            .collect();
+        if !tencent.is_empty() {
+            results.retain(|result| {
+                result.source != DataSource::Sina || !tencent.contains(&result.full_symbol)
+            });
+        }
         // A builder's market named whole is what was asked for: the same ticker elsewhere is not it.
         if results.iter().any(|result| lookup.names_dex_of(result)) {
             results.retain(|result| lookup.names_dex_of(result));

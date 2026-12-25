@@ -479,6 +479,9 @@ const TENCENT: [Timeframe; 6] = [
     Timeframe::DAY_1,
 ];
 
+/// Sina Finance's candle intervals: raw daily bars only.
+const SINA: [Timeframe; 1] = [Timeframe::DAY_1];
+
 /// The Moscow Exchange's candle intervals (`interval=` 1, 10, 60, 24, 7, 31 and 4): a minute, ten
 /// minutes, an hour, a day, a week (from Monday), a calendar month and a calendar quarter, all cut
 /// on the Moscow clock, so they fold on [`Grid::Zoned`].
@@ -600,6 +603,7 @@ impl DataSource {
             Self::Vci => &VCI,
             Self::Moex => &MOEX,
             Self::Tencent => &TENCENT,
+            Self::Sina => &SINA,
             Self::Oanda => &OANDA,
             Self::Tiingo => &TIINGO,
             Self::TwelveData => &TWELVE_DATA,
@@ -800,7 +804,7 @@ impl DataSource {
             }
             Self::Vci => Some(&schedule::VIETNAM),
             Self::Moex => Some(&schedule::MOEX),
-            Self::Tencent => Some(&schedule::CHINA),
+            Self::Tencent | Self::Sina => Some(&schedule::CHINA),
             _ => None,
         }
     }
@@ -923,6 +927,7 @@ impl DataSource {
             | Self::Deriv
             | Self::Vci
             | Self::Tencent
+            | Self::Sina
             | Self::CryptoCap
             | Self::Polymarket
             | Self::Kalshi
@@ -943,7 +948,7 @@ impl DataSource {
             Self::Alpaca | Self::Yahoo | Self::Ibkr => Grid::UsEquities,
             Self::Vci => Grid::Zoned(&crate::market::bucket::VIETNAM_ZONE),
             Self::Moex => Grid::Zoned(&crate::market::bucket::MOSCOW_ZONE),
-            Self::Tencent => Grid::Zoned(&crate::market::bucket::CHINA_ZONE),
+            Self::Tencent | Self::Sina => Grid::Zoned(&crate::market::bucket::CHINA_ZONE),
             Self::Tiingo => Grid::Forex,
             _ => Grid::Utc,
         }
@@ -1175,6 +1180,7 @@ impl DataSource {
             | Self::Vci
             | Self::Moex
             | Self::Tencent
+            | Self::Sina
             | Self::Oanda
             | Self::Tiingo
             | Self::TwelveData

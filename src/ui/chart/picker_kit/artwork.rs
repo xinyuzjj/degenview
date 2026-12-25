@@ -66,6 +66,7 @@ fn supports_ticker_icon_lookup(source: DataSource) -> bool {
         | DataSource::CoinMarketCap
         | DataSource::Formula
         | DataSource::Tencent
+        | DataSource::Sina
         | DataSource::Custom => false,
     }
 }

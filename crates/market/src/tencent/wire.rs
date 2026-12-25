@@ -2,16 +2,30 @@
 //! clock to UTC milliseconds, and percent-encoding a query.
 
 use crate::error::ProviderError;
-use crate::ports::http::{Http, Request, Retry};
+use crate::ports::http::{Http, Pace, Request, Retry};
 use degenview_market_core::DataSource;
 
 pub(super) const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-pub(super) const HEADERS: [(&str, &str); 1] = [("User-Agent", USER_AGENT)];
+pub(crate) const HEADERS: [(&str, &str); 1] = [("User-Agent", USER_AGENT)];
 
 pub(super) fn get(http: &dyn Http, url: &str) -> Result<String, ProviderError> {
-    let request = Request::get(url).headers(&HEADERS).retry(Retry::Never);
-    http.fetch(DataSource::Tencent, &request)
+    get_for(http, DataSource::Tencent, url, &HEADERS)
+}
+
+/// A GET read as `source`'s, with headers of the caller's choosing.
+pub(crate) fn get_for(
+    http: &dyn Http,
+    source: DataSource,
+    url: &str,
+    headers: &[(&str, &str)],
+) -> Result<String, ProviderError> {
+    let request = Request::get(url).headers(headers).retry(Retry::Never);
+    let request = match source {
+        DataSource::Sina => request.paced(Pace::Sina),
+        _ => request.paced(Pace::Tencent),
+    };
+    http.fetch(source, &request)
 }
 
 /// Sina's endpoints (the futures feed) want a finance.sina.com.cn referer beside the user agent.
@@ -21,12 +35,15 @@ pub(super) const SINA_HEADERS: [(&str, &str); 2] = [
 ];
 
 pub(super) fn get_sina(http: &dyn Http, url: &str) -> Result<String, ProviderError> {
-    let request = Request::get(url).headers(&SINA_HEADERS).retry(Retry::Never);
+    let request = Request::get(url)
+        .headers(&SINA_HEADERS)
+        .retry(Retry::Never)
+        .paced(Pace::Sina);
     http.fetch(DataSource::Tencent, &request)
 }
 
 /// `text` percent-encoded for a query string: UTF-8 bytes outside the unreserved set.
-pub(super) fn encode(text: &str) -> String {
+pub(crate) fn encode(text: &str) -> String {
     let mut out = String::new();
     for byte in text.as_bytes() {
         match byte {
@@ -68,7 +85,7 @@ pub(super) fn beijing_any_ms(stamp: &str) -> Option<i64> {
 }
 
 /// The UTC milliseconds of a Beijing calendar date written `YYYY-MM-DD`, at Beijing midnight.
-pub(super) fn beijing_day_ms(date: &str) -> Option<i64> {
+pub(crate) fn beijing_day_ms(date: &str) -> Option<i64> {
     let wall = degenview_market_core::calendar::parse_timestamp(date.trim())?;
     Some(degenview_market_core::market::bucket::CHINA_ZONE.utc_ms(wall))
 }

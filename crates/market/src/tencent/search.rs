@@ -22,7 +22,7 @@ impl SymbolSearch for Tencent {
         }
         let encoded = encode(query);
         let text = get(self.http.as_ref(), &format!("{SEARCH_URL}{encoded}"))?;
-        let mut hits = parse_hint(&text);
+        let mut hits = parse_hint(&text, DataSource::Tencent);
         if let Ok(futures) = get(self.http.as_ref(), &format!("{FUTURES_URL}{encoded}")) {
             hits.extend(parse_futures(&futures));
         }
@@ -30,7 +30,7 @@ impl SymbolSearch for Tencent {
     }
 }
 
-fn parse_hint(text: &str) -> Vec<SearchResult> {
+pub(crate) fn parse_hint(text: &str, source: DataSource) -> Vec<SearchResult> {
     let Some(start) = text.find('"') else {
         return Vec::new();
     };
@@ -59,7 +59,7 @@ fn parse_hint(text: &str) -> Vec<SearchResult> {
         }
         let full = format!("{market}{code}");
         let symbol = format!("{code} — {name}");
-        hits.push(SearchResult::new(DataSource::Tencent, symbol, full).fund(etf));
+        hits.push(SearchResult::new(source, symbol, full).fund(etf));
     }
     hits
 }

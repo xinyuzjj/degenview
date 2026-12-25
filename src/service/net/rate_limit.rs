@@ -131,6 +131,10 @@ static BINANCE_FUTURES: OnceLock<RateLimiter> = OnceLock::new();
 static BINANCE_OPEN_INTEREST: OnceLock<RateLimiter> = OnceLock::new();
 static BINANCE_SPOT_PAUSE: HostPause = HostPause::new();
 static BINANCE_FUTURES_PAUSE: HostPause = HostPause::new();
+static TENCENT: OnceLock<RateLimiter> = OnceLock::new();
+static TENCENT_PAUSE: HostPause = HostPause::new();
+static SINA: OnceLock<RateLimiter> = OnceLock::new();
+static SINA_PAUSE: HostPause = HostPause::new();
 
 /// A host that refused this address for asking too often and said how long to wait: no request is
 /// sent to it until then.
@@ -185,6 +189,26 @@ pub fn deriv() -> &'static RateLimiter {
 /// answers ten a minute (measured 2026-12-18; 58 days back is not counted, 62 is).
 pub fn deriv_history() -> &'static RateLimiter {
     DERIV_HISTORY.get_or_init(|| RateLimiter::budget(9, Duration::from_secs(60)))
+}
+
+/// Tencent's quote and kline hosts publish no limit; 250 ms between requests (four a second)
+/// keeps a full-history daily download and a 40-symbol watchlist refresh polite.
+pub fn tencent() -> &'static RateLimiter {
+    TENCENT.get_or_init(|| RateLimiter::new(Duration::from_millis(250)))
+}
+
+pub fn tencent_pause() -> &'static HostPause {
+    &TENCENT_PAUSE
+}
+
+/// Sina Finance's free endpoints are read at one request a second (Talyx measured 1 req/s as
+/// the safe pace): a minimum second between calls.
+pub fn sina() -> &'static RateLimiter {
+    SINA.get_or_init(|| RateLimiter::new(Duration::from_secs(1)))
+}
+
+pub fn sina_pause() -> &'static HostPause {
+    &SINA_PAUSE
 }
 
 pub fn coingecko() -> &'static RateLimiter {

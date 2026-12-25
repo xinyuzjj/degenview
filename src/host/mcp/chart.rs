@@ -207,6 +207,7 @@ pub fn source_slug(source: DataSource) -> &'static str {
         DataSource::Vci => "vci",
         DataSource::Moex => "moex",
         DataSource::Tencent => "tencent",
+        DataSource::Sina => "sina",
         DataSource::CryptoCap => "cryptocap",
         DataSource::Polymarket => "polymarket",
         DataSource::Kalshi => "kalshi",

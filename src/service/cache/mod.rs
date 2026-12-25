@@ -524,6 +524,7 @@ mod tests {
             (DataSource::Vci, Some(0)),
             (DataSource::Moex, Some(0)),
             (DataSource::Tencent, None),
+            (DataSource::Sina, None),
             (DataSource::CryptoCap, None),
             (DataSource::Polymarket, None),
             (DataSource::Kalshi, None),

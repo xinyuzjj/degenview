@@ -30,6 +30,7 @@ use super::oanda::Oanda;
 use super::okx::Okx;
 use super::ports::context::MarketContext;
 use super::robinhood::Robinhood;
+use super::sina::Sina;
 use super::tencent::Tencent;
 use super::tiingo::Tiingo;
 use super::twelvedata::TwelveData;
@@ -70,6 +71,7 @@ pub struct Venues {
     pub metatrader: MetaTrader,
     pub moex: Moex,
     pub oanda: Oanda,
+    pub sina: Sina,
     pub tencent: Tencent,
     pub tiingo: Tiingo,
     pub twelvedata: TwelveData,
@@ -113,6 +115,7 @@ impl Venues {
             metatrader: MetaTrader::new(context),
             moex: Moex::new(context),
             oanda: Oanda::new(context),
+            sina: Sina::new(context),
             tencent: Tencent::new(context),
             tiingo: Tiingo::new(context),
             twelvedata: TwelveData::new(context),
@@ -169,6 +172,7 @@ impl Venues {
             DataSource::Mexc => &self.mexc,
             DataSource::Moex => &self.moex,
             DataSource::Oanda => &self.oanda,
+            DataSource::Sina => &self.sina,
             DataSource::Tencent => &self.tencent,
             DataSource::Tiingo => &self.tiingo,
             DataSource::TwelveData => &self.twelvedata,

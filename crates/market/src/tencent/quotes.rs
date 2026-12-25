@@ -19,29 +19,57 @@ use serde_json::Value;
 
 const QUOTE_URL: &str = "https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=";
 
+/// How many symbols one fetch_quotes takes: the JSON endpoint answers one symbol a request, so
+/// several go side by side on the venue's workers.
+const BATCH: usize = 40;
+const PARALLEL: usize = 4;
+
 impl QuoteSource for Tencent {
     fn batch_size(&self, _: Market) -> usize {
-        1
+        BATCH
     }
 
     fn fetch_quotes(&self, _: Market, requests: &[QuoteRequest]) -> Result<Fetched, ProviderError> {
         let mut outcome = Outcome::default();
-        for request in requests {
-            let symbol = request.symbol.as_str().to_owned();
-            let answer = if is_stock_code(&symbol) {
-                share_quote(self.http.as_ref(), &symbol)
-            } else {
-                futures_quote(self.http.as_ref(), &symbol)
-            };
-            match answer {
-                Ok(Some(quote)) => {
-                    outcome.quotes.insert(symbol, quote);
-                }
-                Ok(None) => {
-                    outcome.rejected.insert(symbol);
-                }
-                Err(error) => {
-                    outcome.failed.push((vec![symbol], error));
+        let inherit = &self.http.inherit();
+        for batch in requests.chunks(PARALLEL) {
+            let answers = std::thread::scope(|scope| {
+                let handles: Vec<_> = batch
+                    .iter()
+                    .map(|request| {
+                        let http = self.http.as_ref();
+                        scope.spawn(move || {
+                            inherit();
+                            let symbol = request.symbol.as_str().to_owned();
+                            let answer = if is_stock_code(&symbol) {
+                                share_quote(http, &symbol)
+                            } else {
+                                futures_quote(http, &symbol)
+                            };
+                            (symbol, answer)
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|handle| {
+                        handle.join().unwrap_or_else(|_| {
+                            (String::new(), Err(ProviderError::interrupted(DataSource::Tencent)))
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            });
+            for (symbol, answer) in answers {
+                match answer {
+                    Ok(Some(quote)) => {
+                        outcome.quotes.insert(symbol, quote);
+                    }
+                    Ok(None) => {
+                        outcome.rejected.insert(symbol);
+                    }
+                    Err(error) => {
+                        outcome.failed.push((vec![symbol], error));
+                    }
                 }
             }
         }

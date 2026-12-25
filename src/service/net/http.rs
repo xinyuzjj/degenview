@@ -334,7 +334,7 @@ fn fetch<T>(
                 turn.answered(&header);
                 if status >= 400 {
                     let retry_after = header("retry-after");
-                    if matches!(status, 418 | 429) {
+                    if matches!(status, 403 | 418 | 429) {
                         turn.refused(status, retry_after_of(retry_after.as_deref()));
                     }
                     (Err(Error::Status(status)), retry_after)

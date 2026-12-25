@@ -378,6 +378,11 @@ struct Lanes {
     /// Twelve Data's: a few credits a minute, so a request waits its turn on the plan's budget
     /// here and holds no worker anything else needs.
     twelvedata: WorkQueue,
+    /// Tencent's: four requests a second at the port; two workers let a quote round wait beside a
+    /// candle download without a symbol search queueing behind it.
+    tencent: WorkQueue,
+    /// Sina Finance's: a request a second, one call for a whole daily history.
+    sina: WorkQueue,
     /// A formula's candles wait on whatever its markets' venues keep to, so they take none of the
     /// workers above and may wait for a budget.
     formula: WorkQueue,
@@ -404,6 +409,8 @@ impl Lanes {
             binance: WorkQueue::set_aside(4),
             binance_futures: WorkQueue::set_aside(4),
             twelvedata: WorkQueue::set_aside(2),
+            tencent: WorkQueue::new(2),
+            sina: WorkQueue::new(1),
             formula: WorkQueue::set_aside(4),
             paced_formula: WorkQueue::set_aside(2),
         }
@@ -434,6 +441,8 @@ impl Lanes {
             }
             Some(Pace::Binance { .. }) => &self.binance,
             Some(Pace::TwelveData { .. }) => &self.twelvedata,
+            Some(Pace::Tencent) => &self.tencent,
+            Some(Pace::Sina) => &self.sina,
             None => &self.general,
         }
     }

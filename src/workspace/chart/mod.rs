@@ -359,6 +359,7 @@ impl Chart {
             | DataSource::Vci
             | DataSource::Moex
             | DataSource::Tencent
+            | DataSource::Sina
             | DataSource::CryptoCap
             | DataSource::Custom => self.source.display_symbol(&self.symbol),
             DataSource::Hyperliquid if !self.source.is_opaque(&self.symbol) => {

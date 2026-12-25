@@ -14,7 +14,7 @@ use DataSource::{
     Alpaca, Binance, BingX, Biquote, Bitget, Bitpanda, Bitstamp, Bitvavo, Bybit, CoinGecko,
     CoinMarketCap, Coinbase, CryptoCap, Custom, Deriv, DexScreener, DxFeed, Formula, Gate,
     Hyperliquid, Ibkr, Kalshi, Kraken, KuCoin, MetaTrader, Mexc, Moex, Oanda, Okx, Polymarket,
-    Robinhood, Tencent, Tiingo, TwelveData, Vci, Yahoo,
+    Robinhood, Sina, Tencent, Tiingo, TwelveData, Vci, Yahoo,
 };
 use degenview_market_core::exchange::{Exchange, ExchangeMarket, Market};
 use degenview_market_core::{DataSource, Listing, Timeframe};
@@ -75,6 +75,7 @@ fn a_time_range_of_candles_is_asked_of_twenty_five_venues() {
             Deriv,
             Vci,
             Moex,
+            Sina,
             Formula,
             Custom
         ]
@@ -235,6 +236,7 @@ fn each_venue_carries_as_many_markets_a_request_as_its_api_takes() {
         (Vci, Some(500)),
         (Moex, Some(100)),
         (Tencent, Some(1)),
+        (Sina, None),
         (CryptoCap, Some(usize::MAX)),
         (Polymarket, None),
         (Kalshi, None),
@@ -255,7 +257,7 @@ fn each_venue_carries_as_many_markets_a_request_as_its_api_takes() {
 fn every_venue_has_prices_for_a_watchlist_but_the_removed_and_coinmarketcap() {
     assert_eq!(
         having(|venue| venue.quotes().is_none()),
-        [CoinMarketCap, Polymarket, Kalshi]
+        [CoinMarketCap, Polymarket, Kalshi, Sina]
     );
 }
 
@@ -306,6 +308,8 @@ fn a_request_to_a_host_with_a_schedule_waits_in_a_lane_of_its_own() {
             (Tiingo, Pace::Tiingo),
             (TwelveData, Pace::TwelveData { per_minute: 8 }),
             (Deriv, Pace::Deriv),
+            (Tencent, Pace::Tencent),
+            (Sina, Pace::Sina),
             (CryptoCap, Pace::CryptoCap),
         ]
     );

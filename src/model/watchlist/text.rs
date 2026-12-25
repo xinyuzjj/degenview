@@ -476,6 +476,16 @@ fn instrument_from(token: &str, us_stocks: DataSource) -> Result<WatchlistInstru
             }
             Ok(item(source, &symbol, &symbol, &symbol))
         }
+        DataSource::Sina => {
+            let symbol = source.display_symbol(&rest);
+            let share = symbol.len() == 8
+                && (symbol.starts_with("sh") || symbol.starts_with("sz") || symbol.starts_with("bj"))
+                && symbol[2..].chars().all(|c| c.is_ascii_digit());
+            if !share {
+                return Err("Sina markets are written like sh600519 or sz000001".to_owned());
+            }
+            Ok(item(source, &symbol, &symbol, &symbol))
+        }
         DataSource::Tencent => {
             let symbol = source.display_symbol(&rest);
             let share = symbol.len() == 8

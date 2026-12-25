@@ -27,7 +27,10 @@ const FUTURES_URL: &str = "https://stock2.finance.sina.com.cn/futures/api/jsonp.
 
 const PAGING: Paging = Paging {
     page: 640,
-    max_candles: 1_300,
+    // Daily history reaches back to 1990 (about 8,800 sessions); minute APIs still stop at
+    // their rolling page, a short answer ending the walk.
+    max_candles: 12_000,
+    // The HTTP port spaces this host's requests (Pace::Tencent), so the pager need not.
     pause: Duration::ZERO,
     history_start: HistoryStart::Rolling,
 };

@@ -26,13 +26,31 @@ impl Http for NetHttp {
                 // The weight header counts the other budget.
                 spent: |_| {},
             },
+            // The mainland hosts refuse an address that asks too fast; a 418/429 (or a 403
+            // block) holds the whole source off for a minute instead of hammering on.
+            Some(pace @ (Pace::Tencent | Pace::Sina)) => &HostTurn {
+                pause: match pace {
+                    Pace::Sina => rate_limit::sina_pause(),
+                    _ => rate_limit::tencent_pause(),
+                },
+                now: Instant::now,
+                sleep: std::thread::sleep,
+                budget: move || wait(pace),
+                spent: |_| {},
+            },
             _ => &AnyTurn,
         };
         send(
             request,
             |pace| {
                 // Binance's is waited for by each attempt, not once for them all.
-                if !matches!(pace, Pace::Binance { .. } | Pace::BinanceOpenInterest) {
+                if !matches!(
+                    pace,
+                    Pace::Binance { .. }
+                        | Pace::BinanceOpenInterest
+                        | Pace::Tencent
+                        | Pace::Sina
+                ) {
                     wait(pace);
                 }
             },
@@ -186,6 +204,8 @@ pub(super) fn limiter(pace: Pace) -> &'static RateLimiter {
         Pace::Binance { futures, .. } => rate_limit::binance(futures),
         Pace::BinanceOpenInterest => rate_limit::binance_open_interest(),
         Pace::TwelveData { per_minute } => rate_limit::twelvedata(per_minute),
+        Pace::Tencent => rate_limit::tencent(),
+        Pace::Sina => rate_limit::sina(),
     }
 }
 

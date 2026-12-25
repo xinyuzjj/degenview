@@ -55,6 +55,7 @@ impl ChangeBasis {
             | DataSource::Vci
             | DataSource::Moex
             | DataSource::Tencent
+            | DataSource::Sina
             | DataSource::Biquote
             | DataSource::Formula
             | DataSource::Custom => Self::PreviousClose,
@@ -346,6 +347,7 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::MetaTrader
         | DataSource::Vci
         | DataSource::Tencent
+        | DataSource::Sina
         // Read from this computer.
         | DataSource::Custom => 5,
         // Every ticker is one request, which weighs 25 of Bitvavo's 1,000 a minute.
@@ -435,7 +437,8 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         | DataSource::MetaTrader
         | DataSource::Vci
         | DataSource::Moex
-        | DataSource::Tencent => 45,
+        | DataSource::Tencent
+        | DataSource::Sina => 45,
         DataSource::DexScreener
         | DataSource::Hyperliquid
         | DataSource::Formula
