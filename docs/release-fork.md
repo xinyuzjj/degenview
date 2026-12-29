@@ -9,7 +9,9 @@
 
 ## 安装
 - **Windows x64**：下载 `DegenView-<tag>-windows-x64-setup.exe` 双击安装（每用户），或 `DegenView-<tag>-windows-x64.zip` 便携版解压运行 `degenview.exe`。
+- **Windows arm64**：下载 `DegenView-<tag>-windows-arm64-setup.exe` 或 `DegenView-<tag>-windows-arm64.zip`，适用于 Windows on ARM。
 - **macOS arm64**：下载 `DegenView-<tag>-macos-arm64.dmg` 或 `.zip`；构建未签名、未公证，首次打开需右键 → 打开，或执行 `xattr -dr com.apple.quarantine /Applications/DegenView.app`。
-- **Linux x64**：解压 `DegenView-<tag>-linux-x64.tar.gz` 后运行 `./degenview`（需要 glibc 2.35+）。
+- **Linux x64 / arm64**：解压对应 `DegenView-<tag>-linux-<arch>.tar.gz` 后运行 `./degenview`（需要 glibc 2.35+）。
+- **Linux Flatpak**：`flatpak install --user ./DegenView-<tag>-linux-<arch>.flatpak`（x64 与 arm64 各一个包）。
 - 安装包均未做代码签名，Windows SmartScreen 可能提示，选择「仍要运行」。
 - 数据目录：Windows `%APPDATA%\es.nico.degenview`；macOS `~/Library/Application Support/es.nico.degenview`；Linux `~/.local/share/es.nico.degenview`。
