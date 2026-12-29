@@ -1,0 +1,245 @@
+name: Fork Release
+
+# 本 fork 自己的发布流程：推 v*-cn* tag 或手动触发，构建 Windows x64 / macOS arm64 / Linux x64，
+# 默认先建 draft，确认后再发布。上游 workflow 已全部移除，上游只作参考。
+
+on:
+  push:
+    tags:
+      - "v*-cn*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要构建的 tag（如 v0.6.0-rc.62-cn）"
+        required: true
+      draft:
+        description: "先创建 draft，稍后手动发布"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  RUST_TOOLCHAIN: "1.100.0"
+  INNO_SETUP_VERSION: "6.7.1"
+
+jobs:
+  verify:
+    name: Verify tag
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.tag.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag must match Cargo.toml version prefix
+        id: tag
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          cargo_version=$(awk '/^\[/ { in_package = ($0 == "[package]") } in_package && /^version = "/ { gsub(/^version = \"|\"$/, ""); print; exit }' Cargo.toml)
+          tag_version="${RELEASE_TAG#v}"
+          case "$tag_version" in
+            "$cargo_version"*) echo "tag ${RELEASE_TAG} matches Cargo version ${cargo_version}" ;;
+            *) echo "::error::Tag ${RELEASE_TAG} does not start with Cargo.toml version ${cargo_version}"; exit 1 ;;
+          esac
+
+  windows-x64:
+    name: Build windows-x64
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Build executable
+        run: cargo build --release --locked
+
+      - name: Package portable zip
+        shell: bash
+        run: |
+          mkdir -p dist
+          7z a "dist/DegenView-${RELEASE_TAG}-windows-x64.zip" ./target/release/degenview.exe \
+            ./assets/fonts/OFL-JetBrainsMono.txt ./assets/fonts/OFL-NotoSansSymbols2.txt \
+            ./assets/fonts/OFL-Inter.txt ./assets/fonts/OFL-NotoSansSC.txt \
+            ./assets/fonts/OFL-NotoSansDevanagari.txt ./assets/fonts/README.md
+
+      - name: Install Inno Setup
+        shell: bash
+        run: choco install innosetup --version "$INNO_SETUP_VERSION" -y --no-progress
+
+      - name: Build installer
+        shell: bash
+        run: ./tools/windows-installer.sh "$RELEASE_TAG" target/release/degenview.exe x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DegenView-windows-x64
+          path: dist/*
+          if-no-files-found: error
+
+  macos-arm64:
+    name: Build macos-arm64
+    needs: verify
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Install dmgbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmgvenv"
+          "$RUNNER_TEMP/dmgvenv/bin/pip" install --quiet --require-hashes -r tools/requirements/dmgbuild.txt
+
+      - name: Build unsigned app bundle
+        run: ./tools/bundle.sh
+
+      - name: Package zip and dmg
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent target/DegenView.app \
+            "dist/DegenView-${RELEASE_TAG}-macos-arm64.zip"
+          export PATH="$RUNNER_TEMP/dmgvenv/bin:$PATH"
+          ./tools/make-dmg.sh target/DegenView.app "dist/DegenView-${RELEASE_TAG}-macos-arm64.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DegenView-macos-arm64
+          path: dist/*
+          if-no-files-found: error
+
+  linux-x64:
+    name: Build linux-x64
+    needs: verify
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libssl-dev pkg-config
+
+      - name: Build and package
+        run: |
+          cargo build --release --locked
+          python3 tools/check-glibc.py target/release/degenview
+          mkdir -p dist pkg/licenses
+          cp target/release/degenview pkg/
+          cp assets/brand/DegenView-512-rounded.png pkg/degenview.png
+          cp packaging/degenview.desktop pkg/
+          cp assets/fonts/OFL-JetBrainsMono.txt assets/fonts/OFL-NotoSansSymbols2.txt \
+            assets/fonts/OFL-Inter.txt assets/fonts/OFL-NotoSansSC.txt \
+            assets/fonts/OFL-NotoSansDevanagari.txt pkg/licenses/
+          cp assets/fonts/README.md pkg/licenses/FONTS.md
+          tar -czf "dist/DegenView-${RELEASE_TAG}-linux-x64.tar.gz" -C pkg .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DegenView-linux-x64
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Create release
+    needs: [verify, windows-x64, macos-arm64, linux-x64]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: DegenView-*
+          merge-multiple: true
+
+      - name: Check asset set
+        run: |
+          for f in \
+            "DegenView-${RELEASE_TAG}-windows-x64-setup.exe" \
+            "DegenView-${RELEASE_TAG}-windows-x64.zip" \
+            "DegenView-${RELEASE_TAG}-macos-arm64.dmg" \
+            "DegenView-${RELEASE_TAG}-macos-arm64.zip" \
+            "DegenView-${RELEASE_TAG}-linux-x64.tar.gz"; do
+            [ -s "dist/$f" ] || { echo "::error::missing asset $f"; exit 1; }
+          done
+          ls -lh dist
+
+      - name: Generate release notes
+        run: |
+          prev=$(git describe --tags --abbrev=0 --match 'v*-cn*' "${RELEASE_TAG}^" 2>/dev/null || true)
+          base="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}"
+          {
+            echo "# DegenView ${RELEASE_TAG} 中文增强版"
+            echo
+            cat docs/release-fork.md
+            echo
+            echo "## 本次同步 / 改动"
+            echo
+            if [ -n "$prev" ]; then
+              echo "自 \`${prev}\` 以来的提交："
+              echo
+              git log --no-merges --pretty='- %s' "${prev}..${RELEASE_TAG}" | head -80
+            else
+              echo "仓库尚无上一个 fork tag；最近提交："
+              echo
+              git log --no-merges -20 --pretty='- %s'
+            fi
+            echo
+            echo "## 下载"
+            echo
+            echo "| 平台 | 文件 |"
+            echo "| --- | --- |"
+            echo "| Windows x64 安装版 | [DegenView-${RELEASE_TAG}-windows-x64-setup.exe](${base}/DegenView-${RELEASE_TAG}-windows-x64-setup.exe) |"
+            echo "| Windows x64 便携版 | [DegenView-${RELEASE_TAG}-windows-x64.zip](${base}/DegenView-${RELEASE_TAG}-windows-x64.zip) |"
+            echo "| macOS arm64 磁盘映像 | [DegenView-${RELEASE_TAG}-macos-arm64.dmg](${base}/DegenView-${RELEASE_TAG}-macos-arm64.dmg) |"
+            echo "| macOS arm64 压缩包 | [DegenView-${RELEASE_TAG}-macos-arm64.zip](${base}/DegenView-${RELEASE_TAG}-macos-arm64.zip) |"
+            echo "| Linux x64 | [DegenView-${RELEASE_TAG}-linux-x64.tar.gz](${base}/DegenView-${RELEASE_TAG}-linux-x64.tar.gz) |"
+          } > notes.md
+          cat notes.md
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_INPUT: ${{ github.event.inputs.draft }}
+        run: |
+          draft_flag="--draft"
+          if [ "${DRAFT_INPUT}" = "false" ]; then draft_flag=""; fi
+          gh release create "$RELEASE_TAG" dist/* \
+            --title "DegenView ${RELEASE_TAG} 中文增强版" \
+            --notes-file notes.md \
+            --prerelease $draft_flag
