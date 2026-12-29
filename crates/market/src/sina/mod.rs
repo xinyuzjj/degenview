@@ -10,7 +10,7 @@ use super::ports::context::MarketContext;
 use super::ports::http::{Http, Pace};
 use super::venue::Venue;
 use super::venue::candles::Candles;
-use super::venue::info::{Caching, VenueInfo};
+use super::venue::info::{Caching, OlderPages, VenueInfo};
 use super::venue::search::SymbolSearch;
 use degenview_market_core::DataSource;
 use std::sync::Arc;
@@ -33,6 +33,7 @@ impl Sina {
 static INFO: VenueInfo = VenueInfo {
     id: DataSource::Sina,
     caching: Caching::Always(Duration::ZERO),
+    older_pages: OlderPages::Reuse,
     pace: Some(Pace::Sina),
 };
 

@@ -139,7 +139,7 @@ impl ChartCard {
                     &layout.bars[view.start..view.end],
                     plot,
                     view.slot_width,
-                    &self.pane_vertical.get(&id).copied().unwrap_or_default(),
+                    layout.pane_specs.get(index)?.view(),
                 );
                 Surface { rect: plot, scale }
             }

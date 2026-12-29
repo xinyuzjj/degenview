@@ -371,37 +371,9 @@ impl ChartCard {
                 view = self.live_view(data, layout);
             }
         }
-        let pane_spans: Vec<navigation::PaneSpan> = view
-            .as_ref()
-            .map(|view| {
-                let shown_bars = &bars[view.start..view.end];
-                layout
-                    .pane_rects
-                    .iter()
-                    .zip(&layout.pane_outputs)
-                    .filter_map(|(rect, (id, pine))| {
-                        let zoom = self.pane_vertical.get(id).copied().unwrap_or_default();
-                        let scale = scripts::readable_pane_scale(
-                            pine,
-                            view.visible,
-                            shown_bars,
-                            layout.plot,
-                            *rect,
-                            view.slot_width,
-                            &zoom,
-                        )?;
-                        Some(navigation::PaneSpan {
-                            id: *id,
-                            rect: *rect,
-                            plot: scripts::pane_plot(layout.plot, *rect),
-                            shown: PriceRange::new(scale.minimum, scale.maximum),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         let navigation = navigation::Navigation {
             regions,
+            panes: scripts::pane_axes(layout),
             shown: view
                 .as_ref()
                 .map(|view| PriceRange::new(view.scale.minimum, view.scale.maximum)),
@@ -419,7 +391,6 @@ impl ChartCard {
             // Dragging over bars for the logs pane is not a pan.
             drawing_claims,
             picking,
-            panes: &pane_spans,
             response,
         };
         drawing.escape_consumed |= self.handle_input(ui, &navigation);
@@ -532,7 +503,6 @@ pub(super) fn report_hover(
     projection: &Projection,
     period_at: &dyn Fn(f64) -> Option<BarPeriod>,
     magnet: MagnetMode,
-    pane_vertical: &HashMap<u64, VerticalViewport>,
 ) {
     let Some(position) = response.hover_pos() else {
         return;
@@ -542,8 +512,9 @@ pub(super) fn report_hover(
     let on_pane = layout
         .pane_rects
         .iter()
+        .zip(&layout.pane_specs)
         .zip(&layout.pane_outputs)
-        .find(|(pane, _)| plot.x_range().contains(position.x) && pane.contains(position));
+        .find(|((pane, _), _)| plot.x_range().contains(position.x) && pane.contains(position));
     if !on_plot && on_pane.is_none() {
         return;
     }
@@ -561,22 +532,21 @@ pub(super) fn report_hover(
         };
         pointer.hover_level = Some(HoverLevel::Price(price));
         pointer.hover_anchor = Some(anchor);
-    } else if let Some((pane, (id, pine))) = on_pane {
+    } else if let Some(((pane, spec), (id, pine))) = on_pane {
         let shown = &layout.bars[view.start..view.end];
-        pointer.hover_level =
-            readable_pane_scale(
-                pine,
-                view.visible,
-                shown,
-                plot,
-                *pane,
-                view.slot_width,
-                &pane_vertical.get(id).copied().unwrap_or_default(),
-            )
-            .map(|scale| HoverLevel::Pane {
-                id: *id,
-                value: scale.price(position.y),
-            });
+        pointer.hover_level = readable_pane_scale(
+            pine,
+            view.visible,
+            shown,
+            plot,
+            *pane,
+            view.slot_width,
+            spec.view(),
+        )
+        .map(|scale| HoverLevel::Pane {
+            id: *id,
+            value: scale.price(position.y),
+        });
     }
 }
 
@@ -594,11 +564,11 @@ impl ChartCard {
     ) {
         let panes = scripts::pane_inputs(
             &layout.pane_rects,
+            &layout.pane_specs,
             &layout.pane_outputs,
             layout.bars,
             view,
             layout.plot,
-            &self.pane_vertical,
         );
         let under = ui.input(|input| input.pointer.latest_pos()).and_then(|at| {
             panes
@@ -852,11 +822,11 @@ impl ChartCard {
         // Putting a half-placed shape down is done on the plot it was begun on.
         let panes = scripts::pane_inputs(
             pane_rects,
+            &layout.pane_specs,
             &layout.pane_outputs,
             bars,
             &view,
             plot,
-            &self.pane_vertical,
         );
         let engaged = self
             .layer
@@ -1029,7 +999,6 @@ impl ChartCard {
                 &projection,
                 &|at| self.shared_period((symbol, source), bars, at),
                 hover_magnet,
-                &self.pane_vertical,
             );
         }
 

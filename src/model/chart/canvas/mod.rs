@@ -690,6 +690,25 @@ pub struct PaneSpec {
     /// The height the user dragged the pane to, as a fraction of the chart's height. `None` is the
     /// default: [`PANE_SHARE`] of the chart split equally between the expanded panes.
     pub share: Option<f32>,
+    /// How far the pane's value scale is stretched; `1.0` is none.
+    pub zoom: f64,
+    /// How far the pane's shown values are moved vertically, as a share of the stretched range.
+    /// With none they are centred on the range its script fits.
+    pub pan: Option<f64>,
+}
+
+/// A script pane's value scale: its stretch and vertical move, as its script's pane keeps them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PaneView {
+    pub zoom: f64,
+    pub pan: Option<f64>,
+}
+
+impl PaneView {
+    pub const NORMAL: Self = Self {
+        zoom: 1.0,
+        pan: None,
+    };
 }
 
 impl PaneSpec {
@@ -699,6 +718,15 @@ impl PaneSpec {
             id,
             collapsed: layout.collapsed,
             share: layout.share,
+            zoom: layout.zoom.unwrap_or(1.0),
+            pan: layout.pan,
+        }
+    }
+
+    pub fn view(&self) -> PaneView {
+        PaneView {
+            zoom: self.zoom,
+            pan: self.pan,
         }
     }
 }

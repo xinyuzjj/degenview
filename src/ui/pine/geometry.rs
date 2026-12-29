@@ -11,8 +11,8 @@ use degenview_pine::compiler::program::VisualOutput;
 pub use degenview_pine::outputs::series_index;
 use degenview_pine::outputs::{
     DISPLAY_PANE, FillAnchors, FontFamily, Horizontal, LabelStyle, LineExtend, LineOutput,
-    LineStyle, MarkerLocation, MarkerOutput, MarkerShape, PlotOutput, PlotStyle, Size, TableCell,
-    TableOutput, TablePosition, TextAlign, Vertical, YLocation, index_is_known,
+    LineStyle, MarkerLocation, MarkerOutput, MarkerShape, PlotLineStyle, PlotOutput, PlotStyle,
+    Size, TableCell, TableOutput, TablePosition, TextAlign, Vertical, YLocation, index_is_known,
 };
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Vec2};
 use std::cmp::Ordering;
@@ -629,6 +629,16 @@ pub fn dash_pattern(style: LineStyle) -> &'static [f32] {
         LineStyle::Dashed => &[6.0, 4.0],
         LineStyle::Dotted => &[1.0, 3.0],
         _ => &[],
+    }
+}
+
+/// The dash and gap of a `plot()` line `width` points wide, `None` for a solid one. TradingView's
+/// lengths, which grow with the width; its drawings use [`dash_pattern`]'s.
+pub fn plot_dashes(style: PlotLineStyle, width: f32) -> Option<(f32, f32)> {
+    match style {
+        PlotLineStyle::Solid => None,
+        PlotLineStyle::Dashed => Some((5.0 * width, 6.0 * width)),
+        PlotLineStyle::Dotted => Some((width, 3.0 * width)),
     }
 }
 
@@ -1658,25 +1668,27 @@ mod tests {
     use degenview_pine::outputs::rebase::BarMap;
     use degenview_pine::outputs::{
         BoxOutput, CandleBar, CandleOutput, FillAnchors, FillOutput, HorizontalLine, LabelOutput,
-        MISSING_INDEX, MarkerKind, MarkerOutput, PlotOutput, PolylineOutput, PolylinePoint,
+        MISSING_INDEX, MarkerKind, MarkerOutput, PlotLineStyle, PlotOutput, PolylineOutput,
+        PolylinePoint,
     };
 
     fn plot(values: Vec<Option<f64>>, style: PlotStyle) -> PlotOutput {
         PlotOutput {
-            line_style: degenview_pine::outputs::LineStyle::Solid, ahead: Default::default(),
+            ahead: Default::default(),
             id: 0,
             title: None,
             values,
             color: 0xFF00_00FF,
             line_width: 1,
             style,
+            line_style: PlotLineStyle::default(),
             colors: Vec::new(),
             display: DISPLAY_PANE,
             hist_base: 0.0,
             offset: 0,
+            show_last: None,
             force_overlay: false,
             editable: true,
-            show_last: None,
             drawn_from: 0,
         }
     }
@@ -3218,7 +3230,7 @@ mod tests {
         });
         for id in [1, 2] {
             overlay.plots.push(PlotOutput {
-                line_style: degenview_pine::outputs::LineStyle::Solid, id,
+                line_style: degenview_pine::outputs::PlotLineStyle::Solid, id,
                 display: 0,
                 ..plot(vec![Some(id as f64 * 100.0); 3], PlotStyle::Line)
             });
@@ -3288,7 +3300,7 @@ mod tests {
         }
 
         let hidden = |id, value, force_overlay| PlotOutput {
-            line_style: degenview_pine::outputs::LineStyle::Solid, id,
+            line_style: degenview_pine::outputs::PlotLineStyle::Solid, id,
             display: 0,
             force_overlay,
             ..plot(vec![Some(value); 3], PlotStyle::Line)

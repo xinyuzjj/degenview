@@ -481,9 +481,6 @@ pub struct ChartCard {
     /// script does not run, but its pane keeps the scale its drawings are laid on, so they stay
     /// where they were drawn (TradingView keeps drawing them).
     pane_scales: HashMap<u64, Arc<VisualOutput>>,
-    /// Each script pane's value axis as the user drags it, by instance id: the pane's own scale,
-    /// beside the price chart's. Absent or default is the automatic scale.
-    pane_vertical: HashMap<u64, VerticalViewport>,
     /// What a click on a candle is for while the chart is in "click a candle" mode.
     pick_kind: overlay::PickKind,
     /// The bars a price-based chart type constructed from the candles, kept until the candles or
@@ -685,7 +682,6 @@ impl Default for ChartCard {
             preview_inputs: HashMap::new(),
             pine: ChartRuns::default(),
             pane_scales: HashMap::new(),
-            pane_vertical: HashMap::new(),
             pick_kind: overlay::PickKind::default(),
             constructed: None,
             timeframe: None,
@@ -835,6 +831,13 @@ impl ChartCard {
     /// Where the candles drawn are cut.
     pub(super) fn grid(&self, symbol: &str, source: DataSource) -> Grid {
         source.session_grid(symbol, self.session)
+    }
+
+    /// The grid of bars that are days or longer, which are named by trading date.
+    pub fn daily_grid(&self, symbol: &str, source: DataSource) -> Option<Grid> {
+        self.timeframe
+            .filter(|timeframe| !timeframe.is_intraday())
+            .map(|_| self.grid(symbol, source))
     }
 
     /// The corner's session button: only on an intraday chart of a market with a choice of hours.

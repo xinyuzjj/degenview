@@ -7,7 +7,7 @@
 
 use super::{
     ColorOutput, DISPLAY_PANE, DISPLAY_PRICE_SCALE, DISPLAY_STATUS_LINE, LineStyle, MarkerKind,
-    PlotStyle,
+    PlotLineStyle, PlotStyle,
 };
 use crate::compiler::program::VisualOutput;
 use std::collections::HashMap;
@@ -310,7 +310,12 @@ impl StyleOverrides {
                 plot.line_width = width;
             }
             if let Some(line_style) = self.line_style(StyleKind::Plot, plot.id) {
-                plot.line_style = line_style;
+                plot.line_style = match line_style {
+                    LineStyle::Dashed => PlotLineStyle::Dashed,
+                    LineStyle::Dotted => PlotLineStyle::Dotted,
+                    LineStyle::Solid => PlotLineStyle::Solid,
+                    _ => plot.line_style,
+                };
             }
         }
 
@@ -650,25 +655,28 @@ fn styled(outputs: Vec<ColorOutput>, kind: StyleKind, style: &StyleOverrides) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::outputs::{DISPLAY_ALL, HorizontalLine, LineStyle, PlotOutput, PlotStyle};
+    use crate::outputs::{
+        DISPLAY_ALL, HorizontalLine, LineStyle, PlotLineStyle, PlotOutput, PlotStyle,
+    };
     use std::collections::HashMap;
 
     fn plot(id: usize, color: u32) -> PlotOutput {
         PlotOutput {
-            line_style: crate::outputs::LineStyle::Solid, ahead: Default::default(),
+            ahead: Default::default(),
             id,
             title: Some(format!("Plot {id}")),
             values: vec![Some(1.0)],
             color,
             line_width: 2,
             style: PlotStyle::Line,
+            line_style: PlotLineStyle::default(),
             colors: vec![Some(color)],
             display: DISPLAY_ALL,
             hist_base: 0.0,
             offset: 0,
+            show_last: None,
             force_overlay: false,
             editable: true,
-            show_last: None,
             drawn_from: 0,
         }
     }

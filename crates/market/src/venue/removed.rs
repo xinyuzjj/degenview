@@ -4,7 +4,7 @@
 
 use super::Venue;
 use super::candles::{Candles, NewestCandles};
-use super::info::{Caching, VenueInfo};
+use super::info::{Caching, OlderPages, VenueInfo};
 use super::search::{Found, SymbolSearch};
 use crate::error::{ErrorKind, ProviderError};
 use degenview_market_core::{DataSource, Kline, Timeframe, VenueSymbol};
@@ -12,11 +12,13 @@ use degenview_market_core::{DataSource, Kline, Timeframe, VenueSymbol};
 static POLYMARKET_INFO: VenueInfo = VenueInfo {
     id: DataSource::Polymarket,
     caching: Caching::Never,
+    older_pages: OlderPages::Refetch,
     pace: None,
 };
 static KALSHI_INFO: VenueInfo = VenueInfo {
     id: DataSource::Kalshi,
     caching: Caching::Never,
+    older_pages: OlderPages::Refetch,
     pace: None,
 };
 

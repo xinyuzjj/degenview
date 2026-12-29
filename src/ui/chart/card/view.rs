@@ -303,6 +303,11 @@ impl ChartCard {
             .then_some(Calendar { grid, timeframe })
     }
 
+    /// The calendar the bars this card draws of `market` follow, if one does.
+    pub fn calendar(&self, market: (&str, DataSource)) -> Option<Calendar> {
+        self.bar_calendar(self.plotted_type(market.1), market)
+    }
+
     /// Whether the header has a cross that asks to remove the chart.
     pub fn set_closable(&mut self, closable: bool) {
         self.closable = closable;
@@ -576,6 +581,7 @@ impl ChartCard {
     /// Back to the newest bars at the natural scale, autoscale on.
     pub fn reset_view(&mut self) {
         self.viewport.reset();
+        self.reset_pane_scales();
         self.gesture = None;
         self.newest_bar = None;
         self.forget_zoom_history();
@@ -645,7 +651,10 @@ impl ChartCard {
     /// Fit a script pane's value scale back to the data on screen: dropping the dragged or
     /// stretched range it was holding.
     pub fn fit_pane_scale(&mut self, instance: u64) {
-        self.pane_vertical.remove(&instance);
+        if let Some(script) = self.instances.iter_mut().find(|s| s.id == instance) {
+            script.pane.zoom = None;
+            script.pane.pan = None;
+        }
     }
 
     /// TradingView's "Auto": fitting the data to the screen turns it off by pinning the range as

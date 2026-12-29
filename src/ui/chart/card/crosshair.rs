@@ -48,6 +48,7 @@ impl ChartCard {
         plot: Rect,
         rect: Rect,
         pane_rects: &[Rect],
+        pane_specs: &[PaneSpec],
         pane_outputs: &[(u64, &Arc<VisualOutput>)],
         visible: VisibleBars,
         crosshair: &CrosshairInfo,
@@ -118,6 +119,7 @@ impl ChartCard {
                     level,
                     plot,
                     pane_rects,
+                    pane_specs,
                     pane_outputs,
                     visible,
                     candles,
@@ -196,6 +198,7 @@ impl ChartCard {
         level: HoverLevel,
         plot: Rect,
         pane_rects: &[Rect],
+        pane_specs: &[PaneSpec],
         pane_outputs: &[(u64, &Arc<VisualOutput>)],
         visible: VisibleBars,
         candles: &[Kline],
@@ -221,7 +224,7 @@ impl ChartCard {
                     plot,
                     pane,
                     slot_width,
-                    &self.pane_vertical.get(&pane_outputs[index].0).copied().unwrap_or_default(),
+                    pane_specs.get(index)?.view(),
                 )?;
                 let y = scale.y(value);
                 pane.y_range().contains(y).then(|| {
