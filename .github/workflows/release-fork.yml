@@ -143,7 +143,8 @@ jobs:
   macos-arm64:
     name: Build macos-arm64
     needs: verify
-    runs-on: macos-latest
+    # arm64 托管 runner 容量紧张常排不到机器；改在 Intel runner 上交叉编译 arm64。
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
@@ -153,13 +154,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-darwin
 
       - name: Install dmgbuild
         run: |
           python3 -m venv "$RUNNER_TEMP/dmgvenv"
           "$RUNNER_TEMP/dmgvenv/bin/pip" install --quiet --require-hashes -r tools/requirements/dmgbuild.txt
 
+      - name: Cross-compile arm64 binaries
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin \
+            --bin degenview --bin degenview-alert-agent
+          mkdir -p target/release
+          cp target/aarch64-apple-darwin/release/degenview \
+            target/aarch64-apple-darwin/release/degenview-alert-agent target/release/
+
       - name: Build unsigned app bundle
+        env:
+          DEGENVIEW_SKIP_BUILD: "1"
         run: ./tools/bundle.sh
 
       - name: Package zip and dmg
