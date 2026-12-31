@@ -19,11 +19,21 @@ pub fn validate(
     methods: &HashSet<String>,
     source: &str,
 ) -> Vec<Diagnostic> {
+    validate_version(statements, methods, source, false)
+}
+
+pub fn validate_version(
+    statements: &[Statement],
+    methods: &HashSet<String>,
+    source: &str,
+    legacy: bool,
+) -> Vec<Diagnostic> {
     let mut validator = Validator {
         diagnostics: Vec::new(),
         methods,
         source,
         builtin_reads: builtin_reads(statements),
+        legacy,
     };
     validator.validate(
         statements,
@@ -59,6 +69,8 @@ struct Validator<'a> {
     source: &'a str,
     /// Where each name is read as the builtin, as source offsets.
     builtin_reads: HashMap<String, Vec<usize>>,
+    /// Pine v4/v5 allowed `bool x = na` and repeated `_` declarations.
+    legacy: bool,
 }
 
 /// The source offsets at which each name means the builtin: nothing the script declared is in sight
@@ -148,6 +160,7 @@ impl Validator<'_> {
                     self.check_name(name, *range, Some(&own_reads));
                     if annotation.kind == Some(ValueType::Bool)
                         && matches!(value, Expression::Literal(Literal::Na, _))
+                        && !self.legacy
                     {
                         self.report(
                             "PINE3021",
@@ -350,13 +363,16 @@ impl Validator<'_> {
         local: &mut HashSet<String>,
         range: SourceRange,
     ) {
-        if !local.insert(name.to_owned()) {
+        if !(self.legacy && name == "_") && !local.insert(name.to_owned()) {
             self.report(
                 "PINE3020",
                 DiagnosticCategory::Semantic,
                 format!("Variable '{name}' is already declared in this scope."),
                 range,
             );
+        }
+        if self.legacy && name == "_" {
+            local.insert(name.to_owned());
         }
         declared.insert(name.to_owned());
     }

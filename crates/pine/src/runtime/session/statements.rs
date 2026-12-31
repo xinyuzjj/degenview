@@ -830,6 +830,9 @@ impl Session {
         match value {
             RuntimeValue::Bool(b) => Some(b),
             RuntimeValue::Na => Some(false),
+            // Pine v4/v5 truthiness (kept for legacy sources): 0 and na are false.
+            RuntimeValue::Int(value) => Some(value != 0),
+            RuntimeValue::Float(value) => Some(value != 0.0 && !value.is_nan()),
             _ => None,
         }
     }

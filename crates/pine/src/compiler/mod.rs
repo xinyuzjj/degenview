@@ -2,6 +2,7 @@
 //! inputs, then run the structural and type checks. Ported from `PineCompiler*.swift` +
 //! `PineLibraryLinker.swift`.
 
+mod legacy;
 pub mod program;
 pub mod registry;
 pub mod signature_forms;
@@ -45,8 +46,6 @@ impl LibraryResolver for NoLibraries {
     }
 }
 
-const SUPPORTED_VERSION: &str = "6";
-
 pub fn compile(source: &str, limits: Limits, libraries: &dyn LibraryResolver) -> CompiledProgram {
     compile_internal(source, limits, libraries, &[])
 }
@@ -57,9 +56,13 @@ fn compile_internal(
     libraries: &dyn LibraryResolver,
     import_stack: &[String],
 ) -> CompiledProgram {
-    let normalized = normalize_source(source);
+    let mut normalized = normalize_source(source);
     let mut diagnostics = Vec::new();
     let version = declared_version(&normalized, &mut diagnostics);
+    let legacy = matches!(version.as_deref(), Some("4") | Some("5"));
+    if legacy {
+        normalized = legacy::upgrade(&normalized);
+    }
 
     let lexed = Lexer::with_limits(&normalized, limits).lex();
     diagnostics.extend(lexed.diagnostics);
@@ -124,7 +127,7 @@ fn compile_internal(
     } = collector;
 
     let method_names = super::syntax::ast::method_names(&statements);
-    diagnostics.extend(structure_validate(&statements, &method_names, &normalized));
+    diagnostics.extend(structure_validate(&statements, &method_names, &normalized, legacy));
     diagnostics.extend(super::check::declaration_rules::validate(
         &statements,
         parser.exported_names(),
@@ -138,10 +141,12 @@ fn compile_internal(
     let mut request_blanks = HashMap::new();
     let mut int_nz = HashSet::new();
     if !has_early_error {
-        let mut checked = super::check::type_checker::TypeChecker::check_program(
-            &statements,
-            !import_aliases.is_empty(),
-        );
+        let mut checked =
+            super::check::type_checker::TypeChecker::check_program_version(
+                &statements,
+                !import_aliases.is_empty(),
+                legacy,
+            );
         diagnostics.append(&mut checked.diagnostics);
         diagnostics.extend(super::check::request_rules::validate(
             &statements,
@@ -229,18 +234,18 @@ fn declared_version(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Option<S
             diagnostics.push(Diagnostic::error(
                 "PINE0001",
                 DiagnosticCategory::Semantic,
-                "Missing //@version=6 annotation.",
+                "Missing //@version=4, //@version=5 or //@version=6 annotation.",
                 SourceRange::ZERO,
             ));
             None
         }
         Some(version) => {
-            if version != SUPPORTED_VERSION {
+            if !matches!(version.as_str(), "4" | "5" | "6") {
                 diagnostics.push(Diagnostic::error(
                     "PINE0002",
                     DiagnosticCategory::Semantic,
                     format!(
-                        "Pine Script version {version} is not supported; this runtime targets v6."
+                        "Pine Script version {version} is not supported; this runtime targets v4, v5 and v6."
                     ),
                     SourceRange::ZERO,
                 ));
@@ -1584,8 +1589,9 @@ fn structure_validate(
     statements: &[Statement],
     methods: &HashSet<String>,
     source: &str,
+    legacy: bool,
 ) -> Vec<Diagnostic> {
-    structure_validator::validate(statements, methods, source)
+    structure_validator::validate_version(statements, methods, source, legacy)
 }
 
 #[cfg(test)]
@@ -1605,11 +1611,35 @@ mod tests {
             assert!(program.is_valid(), "{header}: {:?}", program.diagnostics);
         }
         let program = compile(
-            "// @version = 5\nindicator(\"T\")",
+            "// @version = 3\nindicator(\"T\")\nplot(close)",
             Limits::default(),
             &NoLibraries,
         );
         assert!(program.diagnostics.iter().any(|d| d.code == "PINE0002"));
+        for version in ["4", "5"] {
+            let source = format!("//@version={version}\nstudy(\"Legacy\")\nplot(close)");
+            let program = compile(&source, Limits::default(), &NoLibraries);
+            assert!(program.is_valid(), "v{version}: {:?}", program.diagnostics);
+        }
+    }
+
+    #[test]
+    fn legacy_sources_upgrade_without_touching_v6_semantics() {
+        let source = "//@version=4\nstudy(\"Legacy\")\nlen = input(14, type=input.integer, title=\"Len\", minval=1)\nup = close > ema(close, len)\nplot(up ? 1 : 0)\n";
+        let program = compile(source, Limits::default(), &NoLibraries);
+        assert!(program.is_valid(), "{:?}", program.diagnostics);
+        // A v6 script still refuses the legacy spellings and numeric conditions.
+        let v6 = "//@version=6\nindicator(\"V6\")\nx = input(14, type=input.integer)\nplot(sma(close, 2))";
+        let program = compile(v6, Limits::default(), &NoLibraries);
+        assert!(
+            program
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == crate::DiagnosticSeverity::Error)
+        );
+        let numeric = "//@version=6\nindicator(\"V6\")\nx = close ? 1 : 0\nplot(x)";
+        let program = compile(numeric, Limits::default(), &NoLibraries);
+        assert!(program.diagnostics.iter().any(|d| d.code == "PINE3033"));
     }
 
     #[test]

@@ -150,11 +150,22 @@ pub struct TypeChecker {
     last: Inferred,
     /// Whether the script imports a library, whose methods this checker cannot see.
     imports: bool,
+    /// Pine v4/v5 accept a number where v6 requires a bool (a pivot level used as a condition,
+    /// for example); `truth` reads those numbers as zero/na = false, anything else = true.
+    legacy_truthiness: bool,
 }
 
 impl TypeChecker {
     /// Checks `statements`; `imports` says the script imports libraries.
     pub fn check_program(statements: &[Statement], imports: bool) -> Checked {
+        Self::check_program_version(statements, imports, false)
+    }
+
+    pub fn check_program_version(
+        statements: &[Statement],
+        imports: bool,
+        legacy_truthiness: bool,
+    ) -> Checked {
         let enums: HashSet<String> = statements
             .iter()
             .filter_map(|statement| match statement {
@@ -231,6 +242,7 @@ impl TypeChecker {
             bool_arguments: HashMap::new(),
             last: Inferred::Unknown,
             imports,
+            legacy_truthiness,
         };
         checker.check_statements(statements, &mut Scope::new());
         // A call to a function declared further down read its result before it was known. Run
@@ -1039,6 +1051,8 @@ impl TypeChecker {
         }
         if let Inferred::Known(kind, _) = value
             && kind != ValueType::Bool
+            && !(self.legacy_truthiness
+                && matches!(kind, ValueType::Int | ValueType::Float))
         {
             self.error(
                 "PINE3033",
