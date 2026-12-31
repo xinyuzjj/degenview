@@ -7,6 +7,7 @@ use crate::model::alert::AlertAsset;
 use crate::model::chart::events::new_york;
 use crate::model::watchlist::text::ImportReport;
 use crate::model::watchlist::{EntryId, WatchlistError, WatchlistInstrument, WatchlistNotice};
+use crate::service::notify::Notify;
 use crate::service::system::file_dialog;
 use crate::service::work_queue::{self, Pending};
 use crate::ui::fundamentals::financials::Place;
@@ -151,6 +152,16 @@ impl WatchlistPane {
         self.sidebar.shows_detail()
     }
 
+    /// Whether the sidebar shows its list as a heatmap.
+    pub(super) fn shows_heatmap(&self) -> bool {
+        self.sidebar.shows_heatmap()
+    }
+
+    /// Sets whether the sidebar shows its list as a heatmap.
+    pub(super) fn set_shows_heatmap(&mut self, shows: bool) {
+        self.sidebar.set_shows_heatmap(shows);
+    }
+
     /// Sets whether the detail card under the watchlist rows is shown.
     pub(super) fn set_shows_detail(&mut self, shows: bool) {
         self.sidebar.set_shows_detail(shows);
@@ -204,7 +215,7 @@ impl ChartWorkspace {
                 .and_then(|id| self.charts.iter().find(|chart| chart.id == id))
                 .map(|chart| InstrumentId::new(chart.source, &chart.symbol));
             let store_notice = store
-                .last_error()
+                .save_error()
                 .map(|message| WatchlistNotice::new(tr!("Couldn\u{2019}t Save"), message));
             let host = self.fundamentals.as_ref();
             let fundamentals = |id: &InstrumentId| {
@@ -245,8 +256,8 @@ impl ChartWorkspace {
             true,
         );
         self.quote_coordinator.set_sidebar_focus(self.id, selected);
-        let repaint = ctx.clone();
-        let arrived: Arc<dyn Fn() + Send + Sync> = Arc::new(move || repaint.request_repaint());
+        let repaint = Notify::from(ctx);
+        let arrived: Arc<dyn Fn() + Send + Sync> = Arc::new(move || repaint.notify());
         crate::service::month_trends().request(
             self.watchlist_pane.sidebar.trend_demand(),
             Arc::clone(&arrived),
@@ -392,6 +403,10 @@ impl ChartWorkspace {
                         let result = store.set_shows_description(list, shows).map(|_| ());
                         report_watchlist(&mut self.watchlist_pane.notice, result);
                     }
+                    WatchlistAction::SetShowsChart { list, shows } => {
+                        let result = store.set_shows_chart(list, shows).map(|_| ());
+                        report_watchlist(&mut self.watchlist_pane.notice, result);
+                    }
                     WatchlistAction::SetSymbolDisplay { list, display } => {
                         let result = store.set_symbol_display(list, display).map(|_| ());
                         report_watchlist(&mut self.watchlist_pane.notice, result);
@@ -432,7 +447,7 @@ impl ChartWorkspace {
                     WatchlistAction::CopyText(text) => ctx.copy_text(text),
                     WatchlistAction::DismissError => {
                         self.watchlist_pane.notice = None;
-                        store.clear_error();
+                        store.clear_save_error();
                     }
                 }
             }

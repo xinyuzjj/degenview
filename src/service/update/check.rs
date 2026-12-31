@@ -707,7 +707,7 @@ mod tests {
     /// `release.yml` publishes exactly the names the updater looks for.
     #[test]
     fn the_workflow_publishes_every_asset_the_updater_picks() {
-        let workflow = include_str!("../../../.github/workflows/release.yml");
+        let workflow = include_str!("../../../.github/workflows/release-fork.yml");
         for suffix in [
             "macos-arm64.zip",
             "windows-x64.zip",

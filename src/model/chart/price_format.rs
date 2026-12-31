@@ -9,13 +9,16 @@
 //! * A fixed number of decimal places replaces the automatic precision. The Swift app still
 //!   counts the zeros of a tiny price then; [`SmallPrices::Decimals`] spells it out instead.
 //! * A market that is a sum of trillions ([`PriceFormat::in_units`], from
-//!   `DataSource::quoted_in_units`) writes it from 1,000 up in the units of the watchlist's
-//!   volumes, four significant digits: `1.737T`, `773.0B`. An axis takes the places its tick
-//!   spacing needs there too (`1.75T`, `1.80T`). Pinned places write the whole number.
+//!   `DataSource::quoted_in_units`) writes it from the smallest unit up in the interface
+//!   language's units (`i18n::number`), four significant digits: `1.737T`, `773.0B`, in Chinese
+//!   `1.737万亿`, `7,730亿`. An axis takes the places its tick spacing needs there too (`1.75T`,
+//!   `1.80T`). Pinned places write the whole number.
 //!
-//! Pure: no egui, no locale. Thousands are grouped with commas and the point is a point.
+//! Pure: no egui. Only the units follow the language; thousands are grouped with commas and the
+//! point is a point.
 
-use crate::format::{COUNT_UNITS, group_thousands};
+use crate::format::group_thousands;
+use crate::i18n::number::{abbreviate, count_unit, count_units, smallest_count_unit};
 use crate::i18n::tr;
 use degenview_market_core::DataSource;
 use serde::{Deserialize, Serialize};
@@ -245,7 +248,7 @@ impl PriceFormat {
         self.in_units
             && self.decimals.is_none()
             && magnitude.is_finite()
-            && magnitude >= COUNT_UNITS[COUNT_UNITS.len() - 1].0
+            && magnitude >= smallest_count_unit()
     }
 
     fn small_text(self, magnitude: f64, fixed: Option<usize>) -> String {
@@ -271,11 +274,7 @@ const SMALL_SIGNIFICANT: usize = 4;
 
 /// The unit a figure of `magnitude` (at least the first unit) starts in, the largest it reaches.
 fn unit_of(magnitude: f64) -> (f64, &'static str) {
-    COUNT_UNITS
-        .iter()
-        .copied()
-        .find(|(divisor, _)| magnitude >= *divisor)
-        .unwrap_or(COUNT_UNITS[COUNT_UNITS.len() - 1])
+    count_unit(magnitude).unwrap_or(count_units()[count_units().len() - 1])
 }
 
 /// The places that keep four significant digits of a figure `scaled` into its unit: `1.737`,
@@ -285,31 +284,15 @@ fn unit_places(scaled: f64) -> usize {
 }
 
 /// `magnitude` in the unit it reaches, with four significant digits, or to the places the tick
-/// `step` needs in that unit. A figure that rounds up to 1,000 moves to the next unit (`999.96B`
-/// is `1.000T`, never `1000B`).
-fn units_text(mut magnitude: f64, step: Option<f64>) -> String {
-    let mut index = COUNT_UNITS
-        .iter()
-        .position(|(divisor, _)| magnitude >= *divisor)
-        .unwrap_or(COUNT_UNITS.len() - 1);
-    loop {
-        let (divisor, suffix) = COUNT_UNITS[index];
-        let scaled = magnitude / divisor;
-        let places = step.map_or_else(
+/// `step` needs in that unit: `999.96B` is `1.000T`.
+fn units_text(magnitude: f64, step: Option<f64>) -> String {
+    let (figure, unit) = abbreviate(magnitude, |divisor, scaled| {
+        step.map_or_else(
             || unit_places(scaled),
             |step| places_for_step(step / divisor),
-        );
-        let text = format!("{scaled:.places$}");
-        let rounded = text.parse::<f64>().unwrap_or(scaled);
-        // Written as the figure it rounds to: one of the next unit, not 0.99996 of it. The step
-        // to the next unit is its own ratio (1,000 in the old units, 10,000 between 亿 and 万亿).
-        if index > 0 && rounded >= COUNT_UNITS[index - 1].0 / divisor {
-            magnitude = rounded * divisor;
-            index -= 1;
-            continue;
-        }
-        return format!("{}{suffix}", group_thousands(&text));
-    }
+        )
+    });
+    format!("{}{unit}", group_thousands(&figure))
 }
 
 /// The places automatic precision gives `magnitude`: none from 1,000, two from 1, then enough to
@@ -448,40 +431,48 @@ mod tests {
     #[test]
     fn a_market_in_units_writes_four_significant_digits() {
         let total = units();
-        assert_eq!(total.format(1_736_116_730_239.0), "1.736万亿");
-        assert_eq!(total.format(773_040_000_000.0), "7,730亿");
-        assert_eq!(total.format(59_540_000_000.0), "595.4亿");
-        assert_eq!(total.format(4_321_000_000.0), "43.21亿");
-        assert_eq!(total.format(2_500_000.0), "250.0万");
-        assert_eq!(total.format(-23_040_000_000.0), "-230.4亿");
+        assert_eq!(total.format(1_736_116_730_239.0), "1.736T");
+        assert_eq!(total.format(773_040_000_000.0), "773.0B");
+        assert_eq!(total.format(59_540_000_000.0), "59.54B");
+        assert_eq!(total.format(4_321_000_000.0), "4.321B");
+        assert_eq!(total.format(2_500_000.0), "2.500M");
+        assert_eq!(total.format(-23_040_000_000.0), "-23.04B");
         assert_eq!(total.format(0.0), "0");
         assert_eq!(total.format(f64::NAN), "—");
         // Under the first unit it is a price like any other.
         assert_eq!(total.format(999.994), "999.99");
         assert_eq!(total.format(12.5), "12.50");
-        assert_eq!(total.format(1_000.0), "1,000");
+        assert_eq!(total.format(1_000.0), "1.000K");
     }
 
     #[test]
     fn a_figure_that_rounds_up_to_the_next_unit_is_written_in_it() {
         let total = units();
-        assert_eq!(total.format(999_960_000_000.0), "1.000万亿");
-        assert_eq!(total.format(999_940_000_000.0), "9,999亿");
-        assert_eq!(total.format_tick(999_960_000_000.0, 5e10), "1.00万亿");
-        assert_eq!(total.format(1_234_000_000_000_000.0), "1,234万亿");
+        assert_eq!(total.format(999_960_000_000.0), "1.000T");
+        assert_eq!(total.format(999_940_000_000.0), "999.9B");
+        assert_eq!(total.format_tick(999_960_000_000.0, 5e10), "1.00T");
+        assert_eq!(total.format(1_234_000_000_000_000.0), "1,234T");
+        let zh = crate::i18n::Locale::from_tag("zh").unwrap();
+        crate::i18n::with_locale(zh, || {
+            assert_eq!(total.format(1_736_116_730_239.0), "1.736万亿");
+            assert_eq!(total.format(773_040_000_000.0), "7,730亿");
+            assert_eq!(total.format(99_996_000.0), "1.000亿");
+            assert_eq!(total.format(9_999.0), "9,999");
+            assert_eq!(total.format_tick(9.5e11, 5e10), "9,500亿");
+        });
     }
 
     #[test]
     fn an_axis_in_units_takes_the_places_its_spacing_needs() {
         let total = units();
         // Steps of 50B: 1.75T and 1.80T differ, and the unit changes where the figure does.
-        assert_eq!(total.format_tick(1.75e12, 5e10), "1.75万亿");
-        assert_eq!(total.format_tick(1.80e12, 5e10), "1.80万亿");
-        assert_eq!(total.format_tick(9.5e11, 5e10), "9,500亿");
-        assert_eq!(total.format_tick(1.0e12, 5e10), "1.00万亿");
-        assert_eq!(total.format_tick(3.1e12, 1e11), "3.1万亿");
-        assert_eq!(total.format_tick(3.0e12, 1e12), "3万亿");
-        assert_eq!(total.format_tick(-2.5e11, 5e10), "-2,500亿");
+        assert_eq!(total.format_tick(1.75e12, 5e10), "1.75T");
+        assert_eq!(total.format_tick(1.80e12, 5e10), "1.80T");
+        assert_eq!(total.format_tick(9.5e11, 5e10), "950B");
+        assert_eq!(total.format_tick(1.0e12, 5e10), "1.00T");
+        assert_eq!(total.format_tick(3.1e12, 1e11), "3.1T");
+        assert_eq!(total.format_tick(3.0e12, 1e12), "3T");
+        assert_eq!(total.format_tick(-2.5e11, 5e10), "-250B");
         assert_eq!(total.format_tick(0.0, 5e10), "0");
         // Every label of an axis from 0.85T to 1.25T tells its neighbour apart.
         let labels: Vec<String> = (0..9)
@@ -490,8 +481,7 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "8,500亿", "9,000亿", "9,500亿", "1.00万亿", "1.05万亿", "1.10万亿", "1.15万亿",
-                "1.20万亿", "1.25万亿"
+                "850B", "900B", "950B", "1.00T", "1.05T", "1.10T", "1.15T", "1.20T", "1.25T"
             ]
         );
         // A market that is not in units keeps every digit.
@@ -501,8 +491,8 @@ mod tests {
     #[test]
     fn a_difference_in_units_is_written_in_its_own() {
         let total = units();
-        assert_eq!(total.difference(-23_040_000_000.0, 1.736e12), "230.4亿");
-        assert_eq!(total.difference(1.2e12, 1.736e12), "1.200万亿");
+        assert_eq!(total.difference(-23_040_000_000.0, 1.736e12), "23.04B");
+        assert_eq!(total.difference(1.2e12, 1.736e12), "1.200T");
         assert_eq!(total.difference(500.0, 1.736e12), "500");
         assert_eq!(
             AUTO.difference(23_040_000_000.0, 1.736e12),
@@ -548,7 +538,7 @@ mod tests {
         use degenview_market_core::DataSource::{Binance, CryptoCap, Oanda, Yahoo};
         let total = PriceFormat::quoted(CryptoCap, "TOTAL");
         assert!(total.in_units && total.decimals.is_none());
-        assert_eq!(total.format(1_736_116_730_239.0), "1.736万亿");
+        assert_eq!(total.format(1_736_116_730_239.0), "1.736T");
         // A dominance is a percent to two places.
         let dominance = PriceFormat::quoted(CryptoCap, "BTC.D");
         assert!(!dominance.in_units);

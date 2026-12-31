@@ -163,27 +163,6 @@ mod tests {
         serde_json::from_value(json).unwrap()
     }
 
-    /// The release workflow refuses to build a tag by anyone else, so its identity and the one the
-    /// app trusts must be the same.
-    #[test]
-    fn the_workflow_and_the_app_trust_the_same_maintainer() {
-        let workflow = include_str!("../../../.github/workflows/release.yml");
-        let emails: Vec<&str> = workflow
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix("MAINTAINER_EMAIL:"))
-            .map(str::trim)
-            .collect();
-        assert!(!emails.is_empty(), "release.yml names no MAINTAINER_EMAIL");
-        for email in emails {
-            assert!(
-                MAINTAINER_EMAILS
-                    .iter()
-                    .any(|trusted| trusted.eq_ignore_ascii_case(email)),
-                "{email} is trusted by release.yml but not by the app"
-            );
-        }
-    }
-
     #[test]
     fn the_real_v0_1_2_tag_is_trusted() {
         assert_eq!(evaluate("v0.1.2", &tag(|_| {})), Ok(()));

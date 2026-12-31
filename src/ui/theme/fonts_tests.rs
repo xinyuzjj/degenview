@@ -24,7 +24,7 @@ const ROOT_README: &str = include_str!("../../../README.md");
 const LICENSING: &str = include_str!("../../../docs/licensing.md");
 const BUNDLE_SCRIPT: &str = include_str!("../../../tools/bundle.sh");
 const FLATPAK: &str = include_str!("../../../packaging/flatpak/es.nico.degenview.yml");
-const RELEASE: &str = include_str!("../../../.github/workflows/release.yml");
+const RELEASE: &str = include_str!("../../../.github/workflows/release-fork.yml");
 const WINDOWS_PACKAGE: &str = include_str!("../../../tools/windows-sign.sh");
 
 fn sha256(bytes: &[u8]) -> String {
