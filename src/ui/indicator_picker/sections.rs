@@ -107,16 +107,20 @@ impl Section {
                 .script
                 .as_ref()
                 .is_some_and(|script| script.script_type == kind),
-            Self::Overlays => built_in && entry.overlay,
-            Self::Panes => built_in && !entry.overlay,
-            Self::TvPopular => {
-                entry.origin == Origin::Bundled && entry.author != "DegenView"
-            }
-            Self::Discover => built_in,
+            Self::Overlays => own_builtin(entry) && entry.overlay,
+            Self::Panes => own_builtin(entry) && !entry.overlay,
+            Self::TvPopular => built_in && entry.author != "DegenView",
+            Self::Discover => own_builtin(entry),
             Self::All => true,
-            Self::Family(family) => entry.family == Some(family),
+            Self::Family(family) => own_builtin(entry) && entry.family == Some(family),
         }
     }
+}
+
+/// The app's own built-in indicators: the TradingView third-party scripts live only under
+/// [`Section::TvPopular`], so they do not leak into Overlays, Panes, Discover or a family.
+fn own_builtin(entry: &CatalogEntry) -> bool {
+    entry.origin != Origin::Script && entry.author == "DegenView"
 }
 
 /// The glyph that says what a script is at a glance: a waveform for an indicator, two opposed
@@ -251,7 +255,7 @@ mod tests {
         let panes = blocks(Section::Panes, &all, &none, 1);
         let built_ins = all
             .iter()
-            .filter(|entry| entry.origin != Origin::Script)
+            .filter(|entry| entry.origin != Origin::Script && entry.author == "DegenView")
             .count();
         assert_eq!(
             overlays[0].entries.len() + panes[0].entries.len(),
