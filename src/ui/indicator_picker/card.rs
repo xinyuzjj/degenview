@@ -5,11 +5,14 @@ use super::sections::type_glyph;
 use super::{PREVIEW_HEIGHT, preview};
 use crate::i18n::tr;
 use crate::model::indicators::catalog::{CatalogEntry, EntryKey};
+use crate::model::pine::bundled;
 use crate::model::pine::script::ScriptType;
 use crate::ui::icons::{self, Icon};
 use crate::ui::kit::{self, MEDIUM, SEMIBOLD, size};
 use crate::ui::theme;
-use eframe::egui::{self, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use eframe::egui::{
+    self, Color32, ColorImage, Id, Rect, Sense, Stroke, StrokeKind, TextureOptions, Ui, pos2, vec2,
+};
 
 pub(super) fn glyph_for(entry: &CatalogEntry) -> Icon {
     match &entry.key {
@@ -91,7 +94,16 @@ pub(super) fn card_ui(
         vec2(rect.width() - 12.0, PREVIEW_HEIGHT),
     );
     painter.rect_filled(art, 7.0, theme::well_fill());
-    if look.missing || matches!(entry.key, EntryKey::Script(_)) {
+    let tv_cover = match entry.key {
+        EntryKey::Bundled(id) => bundled::find(id)
+            .and_then(|indicator| indicator.thumbnail)
+            .map(|bytes| (id, bytes)),
+        _ => None,
+    }
+    .is_some_and(|(id, bytes)| paint_tv_cover(ui.ctx(), painter, art, id, bytes));
+    if tv_cover {
+        // TradingView's own cover image replaces the synthetic preview.
+    } else if look.missing || matches!(entry.key, EntryKey::Script(_)) {
         icons::paint(
             painter,
             Rect::from_center_size(art.center(), vec2(30.0, 30.0)),
@@ -179,6 +191,40 @@ pub(super) fn card_ui(
         star: star.clicked(),
         response,
     }
+}
+
+fn paint_tv_cover(
+    ctx: &egui::Context,
+    painter: &egui::Painter,
+    rect: Rect,
+    id: &str,
+    bytes: &'static [u8],
+) -> bool {
+    let key = Id::new(("tv-popular-cover", id));
+    let texture = if let Some(texture) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(key))
+    {
+        texture
+    } else {
+        let Ok(image) = image::load_from_memory(bytes) else {
+            return false;
+        };
+        let rgba = image.to_rgba8();
+        let size = [rgba.width() as usize, rgba.height() as usize];
+        let texture = ctx.load_texture(
+            format!("tv-popular-cover-{id}"),
+            egui::ImageData::Color(std::sync::Arc::new(ColorImage::from_rgba_unmultiplied(
+                size,
+                rgba.as_raw(),
+            ))),
+            TextureOptions::LINEAR,
+        );
+        ctx.data_mut(|data| data.insert_temp(key, texture.clone()));
+        texture
+    };
+    painter
+        .with_clip_rect(rect)
+        .image(texture.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    true
 }
 
 /// A square star button beside the add button: filled while the indicator is a favorite.

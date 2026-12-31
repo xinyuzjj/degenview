@@ -209,6 +209,7 @@ impl Previews {
         }
         let scripts = bundled::ALL
             .iter()
+            .filter(|indicator| indicator.thumbnail.is_none())
             .map(|indicator| (EntryKey::Bundled(indicator.id), indicator.source.to_owned()))
             .collect();
         self.runs = Some(BatchRun::start(
@@ -433,6 +434,9 @@ mod tests {
     #[test]
     fn every_bundled_script_previews_and_agrees_on_its_pane() {
         for indicator in &bundled::ALL {
+            if indicator.thumbnail.is_some() {
+                continue;
+            }
             let (output, failure) = crate::host::pine::run_script_checked(
                 indicator.source,
                 bars(),

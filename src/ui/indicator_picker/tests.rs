@@ -262,7 +262,7 @@ fn searching_lists_matches_across_sections_and_return_adds_the_first() {
 #[test]
 fn a_saved_script_is_found_and_added() {
     let mut rig = Rig::new(1100.0);
-    rig.type_text("alpha");
+    rig.type_text("alpha script");
     let output = rig.key(Key::Enter, Modifiers::NONE);
     match output {
         Some(Output::Apply {
@@ -343,7 +343,7 @@ fn f_stars_the_selected_indicator_only_when_not_typing() {
 #[test]
 fn f_on_a_saved_script_stars_the_script_itself() {
     let mut rig = Rig::new(1100.0);
-    rig.type_text("alpha");
+    rig.type_text("alpha script");
     let search = rig.picker.search_id();
     rig.screen
         .ctx

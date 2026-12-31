@@ -22,6 +22,8 @@ pub struct BundledIndicator {
     pub overlay: bool,
     pub author: &'static str,
     pub license: &'static str,
+    /// TradingView's own cover image, when the script came from TradingView.
+    pub thumbnail: Option<&'static [u8]>,
     pub source: &'static str,
 }
 
@@ -56,6 +58,7 @@ macro_rules! indicator {
             overlay: $overlay,
             author: "DegenView",
             license: "GPL-3.0-only",
+            thumbnail: None,
             source: include_str!(concat!($id, ".pine")),
         }
     };
@@ -78,6 +81,11 @@ macro_rules! tv {
             overlay: $overlay,
             author: $author,
             license: $license,
+            thumbnail: Some(include_bytes!(concat!(
+                "../../../../assets/tv-popular/",
+                $id,
+                ".jpg"
+            ))),
             source: include_str!(concat!($id, ".pine")),
         }
     };

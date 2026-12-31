@@ -22,6 +22,8 @@ pub enum Section {
     Overlays,
     /// Built-in indicators with a pane of their own.
     Panes,
+    /// Third-party TradingView scripts bundled with the app.
+    TvPopular,
     Discover,
     All,
     Family(Family),
@@ -29,7 +31,7 @@ pub enum Section {
 
 /// The sidebar's groups, in order. Every host's "Yours" begins with these.
 pub const YOURS: [Section; 3] = [Section::Favorites, Section::Recents, Section::MyScripts];
-pub const BUILT_IN: [Section; 2] = [Section::Overlays, Section::Panes];
+pub const BUILT_IN: [Section; 3] = [Section::Overlays, Section::Panes, Section::TvPopular];
 pub const LIBRARY: [Section; 2] = [Section::Discover, Section::All];
 
 impl Section {
@@ -43,6 +45,7 @@ impl Section {
             Self::Kind(ScriptType::Library) => tr!("Libraries"),
             Self::Overlays => tr!("Overlays"),
             Self::Panes => tr!("Separate pane"),
+            Self::TvPopular => "TV热门指标",
             Self::Discover => tr!("Discover"),
             Self::All => tr!("All indicators"),
             Self::Family(family) => family.title(),
@@ -57,6 +60,7 @@ impl Section {
             Self::Kind(kind) => type_glyph(kind),
             Self::Overlays => Icon::ChartUptrend,
             Self::Panes => Icon::Waveform,
+            Self::TvPopular => Icon::Sparkles,
             Self::Discover => Icon::Sparkles,
             Self::All => Icon::Layers,
             Self::Family(Family::Trend) => Icon::LineTrend,
@@ -105,6 +109,9 @@ impl Section {
                 .is_some_and(|script| script.script_type == kind),
             Self::Overlays => built_in && entry.overlay,
             Self::Panes => built_in && !entry.overlay,
+            Self::TvPopular => {
+                entry.origin == Origin::Bundled && entry.author != "DegenView"
+            }
             Self::Discover => built_in,
             Self::All => true,
             Self::Family(family) => entry.family == Some(family),
