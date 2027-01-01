@@ -514,8 +514,9 @@ fn chart(
 
     // 网格 / 价格轴（放左侧，右边整块留给订单簿）
     let grid = Color32::from_rgba_unmultiplied(255, 255, 255, 14);
-    for tick in 0..=5 {
-        let price = low + (high - low) * tick as f64 / 5.0;
+    let tick_count = ((plot.height() / 54.0).round() as usize).clamp(4, 10);
+    for tick in 0..=tick_count {
+        let price = low + (high - low) * tick as f64 / tick_count as f64;
         let y = y_of(price);
         painter.line_segment(
             [pos2(plot.left(), y), pos2(depth_right, y)],
@@ -822,13 +823,16 @@ fn chart(
             Color32::from_white_alpha(80),
             1.0,
         );
-        let tag = Rect::from_min_size(pos2(plot.right() - 66.0, y - 9.0), vec2(64.0, 18.0));
+        let tag = Rect::from_min_size(
+            pos2(rect.right() - RIGHT_AXIS + 2.0, y - 9.0),
+            vec2(RIGHT_AXIS - 8.0, 18.0),
+        );
         painter.rect_filled(tag, 3.0, Color32::from_rgb(235, 235, 235));
         painter.text(
             tag.center(),
             Align2::CENTER_CENTER,
             fmt_price(live_close),
-            FontId::proportional(10.5),
+            FontId::proportional(9.5),
             Color32::from_rgb(15, 18, 24),
         );
     }
@@ -1177,7 +1181,10 @@ fn fmt_price(value: f64) -> String {
         return "—".to_owned();
     }
     if value >= 1000.0 {
-        thousands(value.round() as i64)
+        let text = format!("{value:.1}");
+        let (integer, fraction) = text.split_once('.').unwrap_or((&text, "0"));
+        let integer = integer.parse::<i64>().unwrap_or(0);
+        format!("{}.{}", thousands(integer), fraction)
     } else if value >= 1.0 {
         format!("{value:.2}")
     } else {
