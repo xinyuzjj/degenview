@@ -81,6 +81,7 @@ impl ChartWorkspace {
             watchlist_visible: self.watchlist_pane.is_visible(),
             market_flow_visible: self.market_flow.is_visible(),
             news_visible: self.news_panel.is_some(),
+            options_visible: self.options_panel.is_some(),
             doji_visible: self
                 .doji
                 .as_ref()
@@ -154,6 +155,7 @@ impl ChartWorkspace {
                 }
                 ToolbarAction::ToggleMarketFlow => self.market_flow.toggle(),
                 ToolbarAction::ToggleNews => self.toggle_news_panel(),
+                ToolbarAction::ToggleOptions => self.toggle_options_panel(),
                 ToolbarAction::ToggleDoji => {
                     if let Some(mut doji) = self.doji.as_ref().and_then(|doji| doji.lock().ok()) {
                         doji.toggle();
