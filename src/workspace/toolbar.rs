@@ -155,6 +155,7 @@ impl ChartWorkspace {
                 ToolbarAction::ToggleMarketFlow => self.market_flow.toggle(),
                 ToolbarAction::ToggleNews => self.toggle_news_panel(),
                 ToolbarAction::OpenOptionsChart => crate::ui::options::open(ctx),
+                ToolbarAction::OpenOrderflow => crate::ui::orderflow::open(ctx),
                 ToolbarAction::ToggleDoji => {
                     if let Some(mut doji) = self.doji.as_ref().and_then(|doji| doji.lock().ok()) {
                         doji.toggle();

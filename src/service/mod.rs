@@ -24,6 +24,7 @@ pub mod net;
 pub mod news;
 pub mod notify;
 pub mod options;
+pub mod orderflow;
 pub mod portfolio;
 mod price_steps;
 pub mod provider_message;

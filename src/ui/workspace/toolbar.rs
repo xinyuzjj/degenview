@@ -120,6 +120,7 @@ pub enum ToolbarAction {
     ToggleMarketFlow,
     ToggleNews,
     OpenOptionsChart,
+    OpenOrderflow,
     ToggleDoji,
     ToggleObjectTree,
     OpenPortfolio,
@@ -464,6 +465,11 @@ fn right_items(input: &ToolbarInput) -> Vec<Item> {
             Button::new("options", "期权 K 线")
                 .icon(Icon::Percent)
                 .on_click(ToolbarAction::OpenOptionsChart),
+        ),
+        Item::Button(
+            Button::new("orderflow", "订单流")
+                .icon(Icon::Flame)
+                .on_click(ToolbarAction::OpenOrderflow),
         ),
         Item::Button(
             Button::new("object-tree", object_tree_tip)
