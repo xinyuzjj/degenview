@@ -161,7 +161,11 @@ fn fetch_symbols() -> Result<Vec<String>, String> {
                         && row["quoteAsset"].as_str() == Some("USDT")
                         && row["status"].as_str() == Some("TRADING")
                 })
-                .filter_map(|row| row["symbol"].as_str().map(str::to_owned))
+                .filter_map(|row| {
+                    row["symbol"]
+                        .as_str()
+                        .map(|symbol| format!("{symbol}.P"))
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -207,27 +211,26 @@ pub fn view(symbol: &str, timeframe: Timeframe, now: i64, notify: &Notify) -> Vi
 }
 
 fn fetch(symbol: &str, timeframe: Timeframe) -> Result<Snapshot, String> {
-    let candles = fetch_candles_for(symbol, timeframe)?;
-    let flow_5m = fetch_flow_5m(symbol).unwrap_or((0.0, 0.0));
-    let trades = fetch_agg_trades(symbol).unwrap_or_default();
-    let book = fetch_book(symbol).unwrap_or_default();
-    let stats = fetch_stats(symbol).unwrap_or_default();
+    let api_symbol = symbol.strip_suffix(".P").unwrap_or(symbol);
+    let candles = fetch_candles_for(api_symbol, timeframe)?;
+    let flow_5m = fetch_flow_5m(api_symbol).unwrap_or((0.0, 0.0));
+    let trades = fetch_agg_trades(api_symbol).unwrap_or_default();
+    let book = fetch_book(api_symbol).unwrap_or_default();
+    let stats = fetch_stats(api_symbol).unwrap_or_default();
     let flow = build_flow(flow_5m, &trades, book, stats);
     let now = now_ms();
     let period_ms = timeframe.seconds() * 1000;
-    let open_ms = candles
-        .last()
-        .map(|candle| candle.open_ms)
-        .unwrap_or(now - now.rem_euclid(period_ms));
+    // 滚动窗口：右端永远钉在“现在”，K 线固定在右侧不再移动。
+    let open_ms = now - period_ms;
     let large_period = timeframe.seconds() > 900;
     let period_trades = if large_period {
         Vec::new()
     } else {
-        fetch_period_trades(symbol, open_ms, open_ms + period_ms)
+        fetch_period_trades(api_symbol, open_ms, open_ms + period_ms)
     };
     let minute_bars = if large_period {
-        let minutes = (timeframe.seconds() / 60) as usize + 2;
-        fetch_1m_klines(symbol, minutes).unwrap_or_default()
+        let minutes = (timeframe.seconds() / 60) as usize + 3;
+        fetch_1m_klines(api_symbol, minutes).unwrap_or_default()
     } else {
         Vec::new()
     };

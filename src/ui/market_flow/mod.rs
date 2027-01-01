@@ -16,7 +16,6 @@ use crate::model::labels;
 use crate::ui::icons::{self, Icon};
 use crate::ui::kit::{self, MEDIUM, REGULAR, SEMIBOLD, size};
 use crate::ui::theme;
-pub use book::show as show_book;
 pub use book::{BookBody, BookFeed, BookViewState};
 use degenview_market_core::liquidation::{Liquidation, MinSize, Side, Snapshot, Totals};
 use degenview_market_core::taker_flow;
