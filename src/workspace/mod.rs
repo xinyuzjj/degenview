@@ -65,7 +65,6 @@ mod input;
 mod layout;
 mod market_flow;
 mod news;
-mod options;
 mod overlay;
 mod pine;
 mod replay;
@@ -329,8 +328,6 @@ pub struct ChartWorkspace {
     news: Option<NewsHost>,
     /// The news panel, while it is open. Saved with the tab.
     news_panel: Option<crate::ui::news::panel::PanelState>,
-    /// 加密期权面板；打开程序时默认展开，关闭后工具栏可再开。
-    options_panel: Option<crate::ui::options::PanelState>,
     /// The order sheet and the orders panel, and the venue they trade on.
     trade: TradeSide,
     /// The chart menu's state: the open menu, its messages, and the panels it toggles.
@@ -480,7 +477,6 @@ impl ChartWorkspace {
             calendar_panel: None,
             news: None,
             news_panel: None,
-            options_panel: Some(Default::default()),
             trade: TradeSide::default(),
             context: ContextState::default(),
             snapshot: SnapshotState::default(),
@@ -774,7 +770,6 @@ impl ChartWorkspace {
         self.show_watchlist_panel(ui, &ctx);
         self.show_calendar_panel(ui);
         self.show_news_panel(ui);
-        self.show_options_panel(ui);
         self.show_market_flow_panel(ui, &ctx);
 
         actions.extend(self.show_trade_panels(ui, paper));

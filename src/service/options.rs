@@ -1,58 +1,114 @@
-//! Crypto options (Deribit, BTC/ETH): the chain is read whole, then each expiry is boiled down
-//! to the handful of figures the panel shows. One refresh every minute, off the UI thread.
+//! 加密期权的 K 线数据：Binance 永续 K 线 + gexmonitor 的 GEX 价位和按行权价净 GEX。
+//! 网络请求在后台线程里做，窗口只取缓存。
 
 use crate::clock::now_ms;
 use crate::service::net::http::{self, Retry};
 use crate::service::notify::Notify;
-use degenview_market_core::calendar::days_from_civil;
 use degenview_market_core::lock::lock;
-use serde::Deserialize;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-const REFRESH_MS: i64 = 60_000;
-const RETRY_MS: i64 = 15_000;
-const YEAR_MS: f64 = 365.25 * 24.0 * 3600.0 * 1000.0;
+const REFRESH_MS: i64 = 15_000;
+const RETRY_MS: i64 = 8_000;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Asset {
     Btc,
     Eth,
+    Sol,
 }
 
 impl Asset {
+    pub const ALL: [Self; 3] = [Self::Btc, Self::Eth, Self::Sol];
+
     pub fn code(self) -> &'static str {
         match self {
             Self::Btc => "BTC",
             Self::Eth => "ETH",
+            Self::Sol => "SOL",
+        }
+    }
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Btc => "BTCUSDT",
+            Self::Eth => "ETHUSDT",
+            Self::Sol => "SOLUSDT",
         }
     }
 }
 
-/// The figures of one expiry. Percentages are in vol points (50.0 = 50%).
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Timeframe {
+    M15,
+    H1,
+    H4,
+    D1,
+}
+
+impl Timeframe {
+    pub const ALL: [Self; 4] = [Self::M15, Self::H1, Self::H4, Self::D1];
+
+    pub fn interval(self) -> &'static str {
+        match self {
+            Self::M15 => "15m",
+            Self::H1 => "1h",
+            Self::H4 => "4h",
+            Self::D1 => "1d",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::M15 => "15m",
+            Self::H1 => "1h",
+            Self::H4 => "4h",
+            Self::D1 => "1D",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Candle {
+    pub open_ms: i64,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+    pub volume: f64,
+}
+
 #[derive(Clone, Debug)]
-pub struct Expiry {
-    pub at_ms: i64,
-    pub code: String,
-    pub days: f64,
-    pub atm_iv: Option<f64>,
-    pub pcr_volume: Option<f64>,
-    pub pcr_oi: Option<f64>,
+pub struct ProfileRow {
+    pub strike: f64,
+    pub net: f64,
+    pub call: f64,
+    pub put: f64,
+}
+
+/// 一个资产的 GEX 快照；缺失的价位是 `None`，不是 0。
+#[derive(Clone, Debug)]
+pub struct Gex {
+    pub spot: f64,
+    pub flip: Option<f64>,
+    pub p1: Option<f64>,
+    pub p2: Option<f64>,
+    pub n1: Option<f64>,
+    pub n2: Option<f64>,
     pub max_pain: Option<f64>,
-    /// Estimated dealer gamma exposure, USD millions per 1% move (calls positive, puts negative).
-    pub gex_musd: Option<f64>,
-    /// Put 25-delta IV minus call 25-delta IV, in vol points.
-    pub skew_25d: Option<f64>,
-    pub total_oi: f64,
+    pub em_high: Option<f64>,
+    pub em_low: Option<f64>,
+    pub total_gex: Option<f64>,
+    pub dvol: Option<f64>,
+    pub iv_percentile: Option<f64>,
+    pub rows: Vec<ProfileRow>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Snapshot {
-    pub spot: f64,
-    pub dvol: Option<f64>,
-    pub dvol_percentile: Option<f64>,
-    pub dvol_rank: Option<f64>,
-    pub expiries: Vec<Expiry>,
+    pub candles: Vec<Candle>,
+    pub gex: Gex,
     pub fetched_ms: i64,
 }
 
@@ -72,12 +128,13 @@ struct Cached {
     error: Option<String>,
 }
 
-static CACHE: LazyLock<Mutex<HashMap<Asset, Cached>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+type Key = (Asset, Timeframe);
+static CACHE: LazyLock<Mutex<HashMap<Key, Cached>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// The latest figures for `asset`, starting a background refresh when they are old or missing.
-pub fn view(asset: Asset, now: i64, notify: &Notify) -> View {
+/// 当前资产/周期的快照；过期就在后台拉一次。
+pub fn view(asset: Asset, timeframe: Timeframe, now: i64, notify: &Notify) -> View {
     let mut cache = lock(&CACHE);
-    let entry = cache.entry(asset).or_default();
+    let entry = cache.entry((asset, timeframe)).or_default();
     let stale = entry.snapshot.is_none() || now - entry.fetched_ms > REFRESH_MS;
     let waited = now - entry.attempted_ms > (if entry.snapshot.is_some() { RETRY_MS } else { 0 });
     if stale && !entry.fetching && waited {
@@ -85,11 +142,11 @@ pub fn view(asset: Asset, now: i64, notify: &Notify) -> View {
         entry.attempted_ms = now;
         let notify = notify.clone();
         let _ = std::thread::Builder::new()
-            .name("deribit-options".to_owned())
+            .name("options-gex".to_owned())
             .spawn(move || {
-                let result = fetch(asset);
+                let result = fetch(asset, timeframe);
                 let mut cache = lock(&CACHE);
-                let entry = cache.entry(asset).or_default();
+                let entry = cache.entry((asset, timeframe)).or_default();
                 entry.fetching = false;
                 match result {
                     Ok(snapshot) => {
@@ -110,363 +167,182 @@ pub fn view(asset: Asset, now: i64, notify: &Notify) -> View {
     }
 }
 
-#[derive(Deserialize)]
-struct SummaryAnswer {
-    #[serde(default)]
-    result: Vec<Quote>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct Quote {
-    instrument_name: String,
-    #[serde(default)]
-    open_interest: Option<f64>,
-    #[serde(default)]
-    volume: Option<f64>,
-    #[serde(default)]
-    mark_iv: Option<f64>,
-    #[serde(default)]
-    underlying_price: Option<f64>,
-}
-
-struct Row<'a> {
-    at_ms: i64,
-    code: &'a str,
-    strike: f64,
-    is_call: bool,
-    oi: f64,
-    volume: f64,
-    iv: Option<f64>,
-}
-
-#[derive(Deserialize)]
-struct DvolAnswer {
-    #[serde(default)]
-    result: Option<DvolResult>,
-}
-
-#[derive(Deserialize)]
-struct DvolResult {
-    #[serde(default)]
-    data: Vec<Vec<f64>>,
-}
-
-fn fetch(asset: Asset) -> Result<Snapshot, String> {
-    let currency = asset.code();
-    let url = format!(
-        "https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency={currency}&kind=option"
+fn fetch(asset: Asset, timeframe: Timeframe) -> Result<Snapshot, String> {
+    let gex_url = format!(
+        "https://gexmonitor.com/api/gex-latest?asset={}",
+        asset.code()
     );
-    let text = http::get_text(&url, &[("User-Agent", "DegenView")], Retry::Transient)
-        .map_err(|error| format!("Deribit 期权链请求失败：{error}"))?;
-    let answer: SummaryAnswer =
-        serde_json::from_str(&text).map_err(|error| format!("Deribit 期权链解析失败：{error}"))?;
-    let now = now_ms();
-    let (dvol, dvol_percentile, dvol_rank) = dvol_stats(currency, now).unwrap_or((None, None, None));
-    Ok(compute(&answer.result, now, dvol, dvol_percentile, dvol_rank))
+    let gex_text = http::get_text(
+        &gex_url,
+        &[
+            ("User-Agent", "DegenView"),
+            ("Accept", "application/json"),
+        ],
+        Retry::Transient,
+    )
+    .map_err(|error| format!("GEX 请求失败：{error}"))?;
+    let gex = parse_gex(&gex_text)?;
+    let kline_url = format!(
+        "https://fapi.binance.com/fapi/v1/klines?symbol={}&interval={}&limit=400",
+        asset.symbol(),
+        timeframe.interval()
+    );
+    let kline_text = http::get_text(
+        &kline_url,
+        &[("User-Agent", "DegenView")],
+        Retry::Transient,
+    )
+    .map_err(|error| format!("K 线请求失败：{error}"))?;
+    let candles = parse_klines(&kline_text)?;
+    if candles.is_empty() {
+        return Err("K 线为空".to_owned());
+    }
+    Ok(Snapshot {
+        candles,
+        gex,
+        fetched_ms: now_ms(),
+    })
 }
 
-/// DVOL's last point and where it sits in the past year's daily closes.
-fn dvol_stats(
-    currency: &str,
-    now: i64,
-) -> Result<(Option<f64>, Option<f64>, Option<f64>), String> {
-    let start = now - 365 * 24 * 3600 * 1000;
-    let url = format!(
-        "https://www.deribit.com/api/v2/public/get_volatility_index_data?currency={currency}&start_timestamp={start}&end_timestamp={now}&resolution=1D"
-    );
-    let text = http::get_text(&url, &[("User-Agent", "DegenView")], Retry::Transient)
-        .map_err(|error| format!("Deribit DVOL 请求失败：{error}"))?;
-    let answer: DvolAnswer =
-        serde_json::from_str(&text).map_err(|error| format!("Deribit DVOL 解析失败：{error}"))?;
-    let closes: Vec<f64> = answer
-        .result
-        .map(|result| {
-            result
-                .data
-                .into_iter()
-                .filter_map(|row| row.get(4).copied())
-                .filter(|value| value.is_finite() && *value > 0.0)
+fn num(value: &Value) -> Option<f64> {
+    value
+        .as_f64()
+        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+}
+
+fn positive(value: Option<f64>) -> Option<f64> {
+    value.filter(|value| value.is_finite() && *value > 0.0)
+}
+
+fn parse_gex(text: &str) -> Result<Gex, String> {
+    let root: Value = serde_json::from_str(text).map_err(|error| format!("GEX 解析失败：{error}"))?;
+    let total = root
+        .pointer("/profiles/total")
+        .ok_or_else(|| "GEX 数据不含 profiles.total".to_owned())?;
+    let walls = &total["walls"];
+    let strike = |key: &str| positive(num(&walls[key]["strike"]));
+    let meta = &total["meta"];
+    let spot = positive(num(&root["asset_price"]).or_else(|| num(&meta["price"])))
+        .ok_or_else(|| "GEX 数据不含资产价格".to_owned())?;
+    let rows = total["chartData"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| {
+                    let strike = positive(num(&row["strike"]))?;
+                    Some(ProfileRow {
+                        strike,
+                        net: num(&row["netGex"]).unwrap_or(0.0),
+                        call: num(&row["callGex"]).unwrap_or(0.0),
+                        put: num(&row["putGex"]).unwrap_or(0.0),
+                    })
+                })
                 .collect()
         })
         .unwrap_or_default();
-    let Some(&latest) = closes.last() else {
-        return Ok((None, None, None));
-    };
-    let low = closes.iter().copied().fold(f64::INFINITY, f64::min);
-    let high = closes.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let below = closes.iter().filter(|&&value| value <= latest).count() as f64;
-    let percentile = below / closes.len() as f64 * 100.0;
-    let rank = (high > low).then(|| (latest - low) / (high - low) * 100.0);
-    Ok((Some(latest), Some(percentile), rank))
+    Ok(Gex {
+        spot,
+        flip: positive(num(&meta["flip"]).or_else(|| num(&root["flip_point"]))),
+        p1: strike("p1"),
+        p2: strike("p2"),
+        n1: strike("n1"),
+        n2: strike("n2"),
+        max_pain: positive(num(&meta["mp"])),
+        em_high: positive(num(&meta["expectedMove1d"]["max"])),
+        em_low: positive(num(&meta["expectedMove1d"]["min"])),
+        total_gex: num(&root["total_gex"]),
+        dvol: positive(num(&root["dvol"])),
+        iv_percentile: num(&root["iv_percentile"]),
+        rows,
+    })
 }
 
-fn parse_instrument(name: &str) -> Option<(i64, &str, f64, bool)> {
-    let mut parts = name.split('-');
-    let _asset = parts.next()?;
-    let expiry = parts.next()?;
-    let strike: f64 = parts.next()?.parse().ok()?;
-    let kind = parts.next()?;
-    let digits = expiry.bytes().take_while(u8::is_ascii_digit).count();
-    if !(1..=2).contains(&digits) || expiry.len() != digits + 5 {
-        return None;
-    }
-    let day: i64 = expiry[..digits].parse().ok()?;
-    let month = match &expiry[digits..digits + 3] {
-        "JAN" => 1,
-        "FEB" => 2,
-        "MAR" => 3,
-        "APR" => 4,
-        "MAY" => 5,
-        "JUN" => 6,
-        "JUL" => 7,
-        "AUG" => 8,
-        "SEP" => 9,
-        "OCT" => 10,
-        "NOV" => 11,
-        "DEC" => 12,
-        _ => return None,
-    };
-    let year = 2000 + expiry[digits + 3..].parse::<i64>().ok()?;
-    let at_ms = days_from_civil(year, month, day) * 24 * 3600 * 1000 + 8 * 3600 * 1000;
-    let is_call = match kind {
-        "C" => true,
-        "P" => false,
-        _ => return None,
-    };
-    Some((at_ms, expiry, strike, is_call))
-}
-
-fn norm_cdf(x: f64) -> f64 {
-    0.5 * (1.0 + erf(x / std::f64::consts::SQRT_2))
-}
-
-/// Abramowitz–Stegun 7.1.26, plenty for a display figure.
-fn erf(x: f64) -> f64 {
-    let sign = if x < 0.0 { -1.0 } else { 1.0 };
-    let x = x.abs();
-    let t = 1.0 / (1.0 + 0.3275911 * x);
-    let y = 1.0
-        - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t
-            + 0.254829592)
-            * t
-            * (-x * x).exp();
-    sign * y
-}
-
-/// `(delta, gamma)` of one contract under Black-Scholes, no rates or dividends.
-fn greeks(spot: f64, strike: f64, iv: f64, t: f64, is_call: bool) -> Option<(f64, f64)> {
-    if spot <= 0.0 || strike <= 0.0 || iv <= 0.0 || t <= 0.0 {
-        return None;
-    }
-    let sigma = iv / 100.0;
-    let root = sigma * t.sqrt();
-    let d1 = ((spot / strike).ln() + 0.5 * sigma * sigma * t) / root;
-    let density = (-0.5 * d1 * d1).exp() / (2.0 * std::f64::consts::PI).sqrt();
-    let gamma = density / (spot * root);
-    let delta = if is_call {
-        norm_cdf(d1)
-    } else {
-        norm_cdf(d1) - 1.0
-    };
-    Some((delta, gamma))
-}
-
-fn compute(
-    quotes: &[Quote],
-    now: i64,
-    dvol: Option<f64>,
-    dvol_percentile: Option<f64>,
-    dvol_rank: Option<f64>,
-) -> Snapshot {
-    let spot = {
-        let prices: Vec<f64> = quotes
-            .iter()
-            .filter_map(|quote| quote.underlying_price)
-            .filter(|price| price.is_finite() && *price > 0.0)
-            .collect();
-        if prices.is_empty() {
-            0.0
-        } else {
-            prices.iter().sum::<f64>() / prices.len() as f64
-        }
-    };
-    let mut by_expiry: HashMap<i64, Vec<Row<'_>>> = HashMap::new();
-    for quote in quotes {
-        let Some((at_ms, code, strike, is_call)) = parse_instrument(&quote.instrument_name) else {
+fn parse_klines(text: &str) -> Result<Vec<Candle>, String> {
+    let root: Value = serde_json::from_str(text).map_err(|error| format!("K 线解析失败：{error}"))?;
+    let rows = root
+        .as_array()
+        .ok_or_else(|| "K 线响应不是数组".to_owned())?;
+    let mut candles = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(fields) = row.as_array() else {
             continue;
         };
-        if at_ms <= now || strike <= 0.0 {
+        if fields.len() < 6 {
             continue;
         }
-        by_expiry.entry(at_ms).or_default().push(Row {
-            at_ms,
-            code,
-            strike,
-            is_call,
-            oi: quote.open_interest.unwrap_or(0.0).max(0.0),
-            volume: quote.volume.unwrap_or(0.0).max(0.0),
-            iv: quote.mark_iv.filter(|iv| *iv > 0.0),
+        let Some(open_ms) = num(&fields[0]).map(|value| value as i64) else {
+            continue;
+        };
+        let (Some(open), Some(high), Some(low), Some(close), Some(volume)) = (
+            num(&fields[1]),
+            num(&fields[2]),
+            num(&fields[3]),
+            num(&fields[4]),
+            num(&fields[5]),
+        ) else {
+            continue;
+        };
+        candles.push(Candle {
+            open_ms,
+            open,
+            high,
+            low,
+            close,
+            volume,
         });
     }
-    let mut expiries: Vec<Expiry> = by_expiry
-        .into_values()
-        .map(|rows| expiry_metrics(&rows, spot, now))
-        .collect();
-    expiries.sort_by_key(|expiry| expiry.at_ms);
-    Snapshot {
-        spot,
-        dvol,
-        dvol_percentile,
-        dvol_rank,
-        expiries,
-        fetched_ms: now,
-    }
-}
-
-fn expiry_metrics(rows: &[Row<'_>], spot: f64, now: i64) -> Expiry {
-    let at_ms = rows.first().map_or(0, |row| row.at_ms);
-    let code = rows.first().map_or(String::new(), |row| row.code.to_owned());
-    let days = ((at_ms - now) as f64 / 86_400_000.0).max(0.0);
-    let t = ((at_ms - now) as f64 / YEAR_MS).max(0.0);
-    let mut call_oi = 0.0;
-    let mut put_oi = 0.0;
-    let mut call_vol = 0.0;
-    let mut put_vol = 0.0;
-    let mut max_pain = None;
-    let mut gex = 0.0;
-    let mut gex_any = false;
-    let mut best_put: Option<(f64, f64)> = None;
-    let mut best_call: Option<(f64, f64)> = None;
-    for row in rows {
-        if row.is_call {
-            call_oi += row.oi;
-            call_vol += row.volume;
-        } else {
-            put_oi += row.oi;
-            put_vol += row.volume;
-        }
-        if let (Some(iv), Some((delta, gamma))) =
-            (row.iv, greeks(spot, row.strike, row.iv.unwrap_or(0.0), t, row.is_call))
-        {
-            let sign = if row.is_call { 1.0 } else { -1.0 };
-            gex += sign * gamma * row.oi * spot * spot * 0.01;
-            gex_any = true;
-            if row.is_call {
-                if spot > 0.0 && (delta - 0.25).abs() < best_call.map_or(f64::INFINITY, |(d, _)| (d - 0.25).abs()) {
-                    best_call = Some((delta, iv));
-                }
-            } else if (delta + 0.25).abs() < best_put.map_or(f64::INFINITY, |(d, _)| (d + 0.25).abs()) {
-                best_put = Some((delta, iv));
-            }
-        }
-    }
-    let atm_iv = if spot > 0.0 {
-        let nearest = rows
-            .iter()
-            .filter(|row| row.iv.is_some())
-            .min_by(|a, b| {
-                (a.strike - spot)
-                    .abs()
-                    .partial_cmp(&(b.strike - spot).abs())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .map(|row| row.strike);
-        nearest.and_then(|strike| {
-            let ivs: Vec<f64> = rows
-                .iter()
-                .filter(|row| (row.strike - strike).abs() < 1e-9)
-                .filter_map(|row| row.iv)
-                .collect();
-            (!ivs.is_empty()).then(|| ivs.iter().sum::<f64>() / ivs.len() as f64)
-        })
-    } else {
-        None
-    };
-    let strikes: Vec<f64> = {
-        let mut strikes: Vec<f64> = rows.iter().map(|row| row.strike).collect();
-        strikes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        strikes.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-        strikes
-    };
-    if call_oi + put_oi > 0.0 && !strikes.is_empty() {
-        let mut best: Option<(f64, f64)> = None;
-        for &strike in &strikes {
-            let mut pain = 0.0;
-            for row in rows {
-                let payoff = if row.is_call {
-                    (strike - row.strike).max(0.0)
-                } else {
-                    (row.strike - strike).max(0.0)
-                };
-                pain += payoff * row.oi;
-            }
-            let closer = best.is_none_or(|(strike_best, pain_best)| {
-                pain < pain_best - 1e-9
-                    || ((pain - pain_best).abs() <= 1e-9
-                        && (strike - spot).abs() < (strike_best - spot).abs())
-            });
-            if closer {
-                best = Some((strike, pain));
-            }
-        }
-        max_pain = best.map(|(strike, _)| strike);
-    }
-    Expiry {
-        at_ms,
-        code,
-        days,
-        atm_iv,
-        pcr_volume: (put_vol > 0.0).then(|| call_vol / put_vol),
-        pcr_oi: (put_oi > 0.0).then(|| call_oi / put_oi),
-        max_pain,
-        gex_musd: gex_any.then(|| gex / 1_000_000.0),
-        skew_25d: best_put.zip(best_call).map(|((_, put), (_, call))| put - call),
-        total_oi: call_oi + put_oi,
-    }
+    Ok(candles)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn quote(name: &str, oi: f64, volume: f64, iv: f64) -> Quote {
-        Quote {
-            instrument_name: name.to_owned(),
-            open_interest: Some(oi),
-            volume: Some(volume),
-            mark_iv: Some(iv),
-            underlying_price: Some(100.0),
-        }
+    #[test]
+    fn a_gex_reply_gives_levels_and_the_strike_profile() {
+        let reply = r#"{
+            "asset_price": 49150.11,
+            "total_gex": 11506216.44,
+            "dvol": 60.76,
+            "iv_percentile": 92.1,
+            "profiles": {"total": {
+                "walls": {
+                    "p1": {"strike": 52000}, "p2": {"strike": 60000},
+                    "n1": {"strike": 40000}, "n2": {"strike": 42000}
+                },
+                "meta": {
+                    "flip": 49616.7, "mp": 52000,
+                    "expectedMove1d": {"min": 47861.57, "max": 50331.2}
+                },
+                "chartData": [
+                    {"strike": 50000, "netGex": 4380275, "callGex": 5000000, "putGex": -619725},
+                    {"strike": 45000, "netGex": -1000, "callGex": 0, "putGex": -1000}
+                ]
+            }}
+        }"#;
+        let gex = parse_gex(reply).unwrap();
+        assert_eq!(gex.spot, 49150.11);
+        assert_eq!(gex.p1, Some(52000.0));
+        assert_eq!(gex.n2, Some(42000.0));
+        assert_eq!(gex.max_pain, Some(52000.0));
+        assert_eq!(gex.em_low, Some(47861.57));
+        assert_eq!(gex.em_high, Some(50331.2));
+        assert_eq!(gex.rows.len(), 2);
+        assert_eq!(gex.rows[0].net, 4380275.0);
     }
 
     #[test]
-    fn a_chain_boils_down_to_pcr_max_pain_and_skew() {
-        let now = days_from_civil(2026, 12, 24) * 86_400_000;
-        let quotes = vec![
-            quote("BTC-29JAN27-100-C", 10.0, 20.0, 50.0),
-            quote("BTC-29JAN27-100-P", 20.0, 10.0, 55.0),
-            quote("BTC-29JAN27-110-C", 5.0, 2.0, 45.0),
-            quote("BTC-29JAN27-90-P", 5.0, 4.0, 60.0),
-        ];
-        let snapshot = compute(&quotes, now, Some(48.0), Some(70.0), Some(65.0));
-        assert!((snapshot.spot - 100.0).abs() < 1e-9);
-        let expiry = &snapshot.expiries[0];
-        assert_eq!(expiry.code, "29JAN27");
-        assert!((expiry.pcr_oi.unwrap() - 0.6).abs() < 1e-9);
-        assert!((expiry.pcr_volume.unwrap() - 22.0 / 14.0).abs() < 1e-9);
-        assert_eq!(expiry.max_pain, Some(100.0));
-        assert!((expiry.skew_25d.unwrap() - 15.0).abs() < 1.5);
-        assert!(expiry.gex_musd.unwrap().is_finite());
-        assert_eq!(expiry.total_oi, 40.0);
-    }
-
-    #[test]
-    fn an_unparseable_or_expired_contract_is_skipped() {
-        let now = days_from_civil(2026, 12, 24) * 86_400_000;
-        let quotes = vec![
-            quote("BTC-USA-100-C", 1.0, 1.0, 50.0),
-            quote("BTC-01JAN26-100-C", 1.0, 1.0, 50.0),
-        ];
-        assert!(compute(&quotes, now, None, None, None).expiries.is_empty());
+    fn klines_become_candles() {
+        let reply = r#"[
+            [1798767000000, "49182.80", "49209.30", "49099.20", "49184.60", "931.358", 1798767899999]
+        ]"#;
+        let candles = parse_klines(reply).unwrap();
+        assert_eq!(candles.len(), 1);
+        assert_eq!(candles[0].open_ms, 1798767000000);
+        assert_eq!(candles[0].open, 49182.8);
+        assert_eq!(candles[0].high, 49209.3);
+        assert_eq!(candles[0].low, 49099.2);
+        assert_eq!(candles[0].close, 49184.6);
+        assert_eq!(candles[0].volume, 931.358);
     }
 }

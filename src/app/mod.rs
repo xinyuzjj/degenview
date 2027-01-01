@@ -541,6 +541,7 @@ impl eframe::App for DegenViewApp {
                 }),
         );
         self.tick_alerts(ctx);
+        crate::ui::options::sync_viewport(ctx);
         // Runs once per frame (not in `ui`, which also fires for the root viewport).
         self.migrate_pine_alerts();
         self.tick_mcp(ctx);
