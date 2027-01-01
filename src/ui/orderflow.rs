@@ -21,7 +21,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-const LEFT_GUTTER: f32 = 76.0;
+const LEFT_GUTTER: f32 = 28.0;
+const RIGHT_AXIS: f32 = 66.0;
+const DEPTH_LANE: f32 = 160.0;
 const TIME_AXIS: f32 = 24.0;
 const TOP_RESERVE: f32 = 46.0;
 const CVD_HEIGHT: f32 = 104.0;
@@ -39,9 +41,33 @@ struct HeatFrame {
     rows: Vec<HeatRow>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum RangeMode {
+    Auto,
+    P01,
+    P025,
+    P05,
+    P1,
+    #[default]
+    Fit,
+}
+
+impl RangeMode {
+    fn percent(self) -> Option<f64> {
+        match self {
+            Self::P01 => Some(0.001),
+            Self::P025 => Some(0.0025),
+            Self::P05 => Some(0.005),
+            Self::P1 => Some(0.01),
+            Self::Auto | Self::Fit => None,
+        }
+    }
+}
+
 struct State {
     symbol: String,
     timeframe: Timeframe,
+    range_mode: RangeMode,
     market_flow: MarketFlowState,
     heat: VecDeque<HeatFrame>,
     last_sample_ms: i64,
@@ -52,6 +78,7 @@ impl Default for State {
         Self {
             symbol: "BTCUSDT.P".to_owned(),
             timeframe: Timeframe::M5,
+            range_mode: RangeMode::Fit,
             market_flow: MarketFlowState {
                 mode: Mode::Book,
                 ..Default::default()
@@ -100,7 +127,7 @@ fn show(ui: &mut Ui, depth_host: &DepthHost) {
     let view = orderflow::view(&state.symbol, state.timeframe, now_ms(), &notify);
 
     egui::Panel::top("orderflow-top")
-        .exact_size(46.0)
+        .exact_size(78.0)
         .frame(
             egui::Frame::new()
                 .fill(BG)
@@ -185,67 +212,109 @@ fn show(ui: &mut Ui, depth_host: &DepthHost) {
 fn header(ui: &mut Ui, state: &mut State) {
     let width = ui.available_width();
     ui.allocate_ui_with_layout(
-        vec2(width, 46.0),
-        Layout::left_to_right(Align::Center),
+        vec2(width, 76.0),
+        Layout::top_down(Align::Min),
         |ui| {
-            ui.add_space(14.0);
-            ui.label(kit::text("订单流", 16.0, kit::SEMIBOLD, theme::text_primary()));
-            ui.add_space(14.0);
-            let mut symbols = orderflow::symbols(&Notify::from(ui.ctx()));
-            if symbols.is_empty() {
-                symbols = ["BTCUSDT.P", "ETHUSDT.P", "SOLUSDT.P"]
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect();
-            }
-            if !symbols.iter().any(|symbol| symbol == &state.symbol) {
-                symbols.insert(0, state.symbol.clone());
-            }
-            let selected = symbols
-                .iter()
-                .position(|symbol| symbol == &state.symbol)
-                .unwrap_or(0);
-            ui.label(kit::text(
-                "合约",
-                kit::size::CAPTION,
-                kit::REGULAR,
-                theme::text_tertiary(),
-            ));
-            if let Some(picked) = kit::menu_picker(ui, 150.0, &symbols, selected, true)
-                && symbols[picked] != state.symbol
-            {
-                state.symbol = symbols[picked].clone();
-                state.heat.clear();
-            }
-            ui.add_space(10.0);
-            let mut timeframe = state.timeframe;
-            use Timeframe::{D1, H1, H4, M1, M15, M5};
-            kit::segmented(
-                ui,
-                ui.make_persistent_id("orderflow-timeframe"),
-                &[
-                    (M1, "1分钟"),
-                    (M5, "5分钟"),
-                    (M15, "15分钟"),
-                    (H1, "1小时"),
-                    (H4, "4小时"),
-                    (D1, "1日"),
-                ],
-                &mut timeframe,
+            ui.allocate_ui_with_layout(
+                vec2(width, 38.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.add_space(14.0);
+                    ui.label(kit::text(
+                        "订单流",
+                        16.0,
+                        kit::SEMIBOLD,
+                        theme::text_primary(),
+                    ));
+                    ui.add_space(14.0);
+                    let mut symbols = orderflow::symbols(&Notify::from(ui.ctx()));
+                    if symbols.is_empty() {
+                        symbols = ["BTCUSDT.P", "ETHUSDT.P", "SOLUSDT.P"]
+                            .into_iter()
+                            .map(str::to_owned)
+                            .collect();
+                    }
+                    if !symbols.iter().any(|symbol| symbol == &state.symbol) {
+                        symbols.insert(0, state.symbol.clone());
+                    }
+                    let selected = symbols
+                        .iter()
+                        .position(|symbol| symbol == &state.symbol)
+                        .unwrap_or(0);
+                    ui.label(kit::text(
+                        "合约",
+                        kit::size::CAPTION,
+                        kit::REGULAR,
+                        theme::text_tertiary(),
+                    ));
+                    if let Some(picked) = kit::menu_picker(ui, 150.0, &symbols, selected, true)
+                        && symbols[picked] != state.symbol
+                    {
+                        state.symbol = symbols[picked].clone();
+                        state.heat.clear();
+                    }
+                    ui.add_space(10.0);
+                    let mut timeframe = state.timeframe;
+                    use Timeframe::{D1, H1, H4, M1, M15, M5};
+                    kit::segmented(
+                        ui,
+                        ui.make_persistent_id("orderflow-timeframe"),
+                        &[
+                            (M1, "1分钟"),
+                            (M5, "5分钟"),
+                            (M15, "15分钟"),
+                            (H1, "1小时"),
+                            (H4, "4小时"),
+                            (D1, "1日"),
+                        ],
+                        &mut timeframe,
+                    );
+                    if timeframe != state.timeframe {
+                        state.timeframe = timeframe;
+                        state.heat.clear();
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(14.0);
+                        ui.label(kit::text(
+                            "实时 1s · K线固定右侧中间 · Binance 永续 L2/逐笔",
+                            kit::size::CAPTION,
+                            kit::REGULAR,
+                            theme::text_tertiary(),
+                        ));
+                    });
+                },
             );
-            if timeframe != state.timeframe {
-                state.timeframe = timeframe;
-                state.heat.clear();
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(14.0);
-                ui.label(kit::text(
-                    "实时 1s · 当前一根K线（固定右侧中间）· Binance 永续 L2/逐笔 WebSocket",
-                    kit::size::CAPTION,
-                    kit::REGULAR,
-                    theme::text_tertiary(),
-                ));
-            });
+            ui.allocate_ui_with_layout(
+                vec2(width, 38.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.add_space(14.0);
+                    ui.label(kit::text(
+                        "价格范围",
+                        kit::size::CAPTION,
+                        kit::REGULAR,
+                        theme::text_tertiary(),
+                    ));
+                    let mut mode = state.range_mode;
+                    use RangeMode::{Auto, Fit, P01, P025, P05, P1};
+                    kit::segmented(
+                        ui,
+                        ui.make_persistent_id("orderflow-range"),
+                        &[
+                            (Auto, "自动"),
+                            (P01, "±0.1%"),
+                            (P025, "±0.25%"),
+                            (P05, "±0.5%"),
+                            (P1, "±1%"),
+                            (Fit, "适应"),
+                        ],
+                        &mut mode,
+                    );
+                    if mode != state.range_mode {
+                        state.range_mode = mode;
+                    }
+                },
+            );
         },
     );
 }
@@ -352,11 +421,17 @@ fn chart(
         live_low = live_close;
     }
 
+    let depth_right = rect.right() - RIGHT_AXIS - 4.0;
+    let depth_left = depth_right - DEPTH_LANE;
     let plot_left = rect.left() + LEFT_GUTTER;
-    let plot_right = rect.right() - 12.0;
+    let plot_right = depth_left - 8.0;
     if plot_right - plot_left < 200.0 {
         return;
     }
+    let depth_rect = Rect::from_min_max(
+        pos2(depth_left, rect.top() + TOP_RESERVE),
+        pos2(depth_right, rect.bottom() - TIME_AXIS - CVD_HEIGHT - 8.0),
+    );
     let time_bottom = rect.bottom() - TIME_AXIS;
     let cvd_rect = Rect::from_min_max(
         pos2(plot_left, time_bottom - CVD_HEIGHT),
@@ -408,9 +483,19 @@ fn chart(
     }
     if low.is_finite() && high.is_finite() && high > low {
         let anchor = if live_close > 0.0 { live_close } else { (low + high) / 2.0 };
-        let half = ((anchor - low).max(high - anchor) * 1.12).max(anchor * 1e-6);
-        low = anchor - half;
-        high = anchor + half;
+        if let Some(percent) = state.range_mode.percent() {
+            let half = (anchor * percent).max(anchor * 1e-6);
+            low = anchor - half;
+            high = anchor + half;
+        } else if state.range_mode == RangeMode::Auto {
+            let padding = (high - low) * 0.07;
+            low -= padding;
+            high += padding;
+        } else {
+            let half = ((anchor - low).max(high - anchor) * 1.12).max(anchor * 1e-6);
+            low = anchor - half;
+            high = anchor + half;
+        }
     }
     let y_of = |price: f64| -> f32 {
         plot.bottom() - ((price - low) / (high - low)) as f32 * plot.height()
@@ -426,11 +511,11 @@ fn chart(
         let price = low + (high - low) * tick as f64 / 5.0;
         let y = y_of(price);
         painter.line_segment(
-            [pos2(plot.left(), y), pos2(plot.right(), y)],
+            [pos2(plot.left(), y), pos2(depth_right, y)],
             Stroke::new(1.0, grid),
         );
         painter.text(
-            pos2(plot.left() - 6.0, y),
+            pos2(rect.right() - 6.0, y),
             Align2::RIGHT_CENTER,
             fmt_price(price),
             FontId::proportional(10.5),
@@ -563,6 +648,9 @@ fn chart(
             }
         }
     }
+
+    // 右侧盘口深度分布（橙=卖盘档位，青=买盘档位，价格轴在最右侧）
+    draw_depth_profile(&painter, depth_rect, depth, low, high, &y_of);
 
     // 当前这一根 K 线：钉死在图表右边缘
     if live_close > 0.0 {
@@ -702,8 +790,8 @@ fn chart(
             1.2,
         );
         painter.text(
-            pos2(plot.left() - 6.0, y),
-            Align2::RIGHT_CENTER,
+            pos2(plot.left() + 4.0, y - 2.0),
+            Align2::LEFT_BOTTOM,
             format!("POC {}", fmt_price(poc)),
             FontId::proportional(9.5),
             Color32::from_rgb(236, 173, 88),
@@ -837,6 +925,101 @@ fn chart(
             }
         }
     }
+}
+
+fn draw_depth_profile(
+    painter: &Painter,
+    rect: Rect,
+    depth: &DepthSnapshot,
+    low: f64,
+    high: f64,
+    y_of: &impl Fn(f64) -> f32,
+) {
+    painter.rect_filled(rect, 3.0, Color32::from_rgb(12, 16, 24));
+    painter.rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 22)),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        pos2(rect.left() + 5.0, rect.top() + 4.0),
+        Align2::LEFT_TOP,
+        "深度",
+        FontId::proportional(9.5),
+        theme::text_tertiary(),
+    );
+    let mut asks: Vec<(f64, f64)> = Vec::new();
+    let mut bids: Vec<(f64, f64)> = Vec::new();
+    let mut best_ask = f64::INFINITY;
+    let mut best_bid = f64::NEG_INFINITY;
+    for row in &depth.ladder.rows {
+        let price = row.price.as_f64();
+        if price <= 0.0 || price < low || price > high {
+            continue;
+        }
+        if row.ask > 0.0 && (row.bid <= 0.0 || row.ask >= row.bid) {
+            asks.push((price, row.ask));
+            best_ask = best_ask.min(price);
+        }
+        if row.bid > 0.0 && (row.ask <= 0.0 || row.bid > row.ask) {
+            bids.push((price, row.bid));
+            best_bid = best_bid.max(price);
+        }
+    }
+    let max_qty = asks
+        .iter()
+        .chain(bids.iter())
+        .map(|(_, qty)| *qty)
+        .fold(0.0_f64, f64::max);
+    if max_qty <= 0.0 {
+        return;
+    }
+    let bar_h = (rect.height() / 36.0).clamp(2.5, 7.0);
+    let inner_left = rect.left() + 4.0;
+    let usable = (rect.width() - 8.0).max(10.0);
+    for (price, qty) in &asks {
+        let y = y_of(*price);
+        if y < rect.top() + 4.0 || y > rect.bottom() - 4.0 {
+            continue;
+        }
+        let len = ((*qty / max_qty) as f32 * usable).max(2.0);
+        painter.rect_filled(
+            Rect::from_min_size(pos2(inner_left, y - bar_h / 2.0), vec2(len, bar_h)),
+            0.0,
+            Color32::from_rgba_unmultiplied(226, 125, 88, 205),
+        );
+    }
+    for (price, qty) in &bids {
+        let y = y_of(*price);
+        if y < rect.top() + 4.0 || y > rect.bottom() - 4.0 {
+            continue;
+        }
+        let len = ((*qty / max_qty) as f32 * usable).max(2.0);
+        painter.rect_filled(
+            Rect::from_min_size(pos2(inner_left, y - bar_h / 2.0), vec2(len, bar_h)),
+            0.0,
+            Color32::from_rgba_unmultiplied(72, 190, 160, 205),
+        );
+    }
+    if best_bid.is_finite() && best_ask.is_finite() {
+        let mid = (best_bid + best_ask) / 2.0;
+        let y = y_of(mid);
+        dashed_segment(
+            painter,
+            pos2(rect.left() + 2.0, y),
+            pos2(rect.right() - 2.0, y),
+            Color32::from_white_alpha(70),
+            1.0,
+        );
+    }
+    painter.text(
+        pos2(rect.right() - 4.0, rect.bottom() - 4.0),
+        Align2::RIGHT_BOTTOM,
+        format!("{} 档", asks.len() + bids.len()),
+        FontId::proportional(9.0),
+        theme::text_tertiary(),
+    );
 }
 
 #[allow(clippy::too_many_arguments)]

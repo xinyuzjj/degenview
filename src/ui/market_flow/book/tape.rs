@@ -15,7 +15,9 @@ const ROW_HEIGHT: f32 = 22.0;
 const HEADER_HEIGHT: f32 = 22.0;
 const FONT: f32 = 12.0;
 const TIME_WIDTH: f32 = 62.0;
-const SIZE_WIDTH: f32 = 64.0;
+const SIZE_WIDTH: f32 = 72.0;
+/// 实时成交里小于这个金额的不显示。
+const MIN_NOTIONAL: f64 = 10_000.0;
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -31,7 +33,13 @@ pub(super) fn show(
             .max_rect(area)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    if snapshot.tape.trades.is_empty() {
+    let trades: Vec<&Trade> = snapshot
+        .tape
+        .trades
+        .iter()
+        .filter(|trade| trade.notional() >= MIN_NOTIONAL)
+        .collect();
+    if trades.is_empty() {
         kit::empty_state(
             &tape,
             area,
@@ -49,14 +57,14 @@ pub(super) fn show(
         .show_rows(
             &mut tape,
             ROW_HEIGHT,
-            snapshot.tape.trades.len(),
+            trades.len(),
             |ui, range| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 for index in range {
                     row(
                         ui,
                         snapshot.tick,
-                        &snapshot.tape.trades[index],
+                        trades[index],
                         quote,
                         state,
                         &columns,
@@ -90,7 +98,7 @@ impl Columns {
         };
         Self {
             time: TIME_WIDTH.max(head(tr!("Time")) + 8.0),
-            size: SIZE_WIDTH.max(head(tr!("Size"))),
+            size: SIZE_WIDTH.max(head(tr!("Amount"))),
         }
     }
 }
@@ -129,7 +137,7 @@ fn header(ui: &mut Ui, columns: &Columns) {
         rect.right() - MARGIN - columns.size - 8.0,
         Align2::RIGHT_CENTER,
     );
-    put(tr!("Size"), rect.right() - MARGIN, Align2::RIGHT_CENTER);
+    put(tr!("Amount"), rect.right() - MARGIN, Align2::RIGHT_CENTER);
     painter.hline(
         rect.x_range(),
         rect.bottom() - 0.5,
@@ -198,7 +206,7 @@ fn row(
         weight,
     );
     put(
-        &size_text(trade.size),
+        &money(notional, quote),
         rect.right() - MARGIN,
         Align2::RIGHT_CENTER,
         theme::text_primary(),
