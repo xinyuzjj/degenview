@@ -39,10 +39,18 @@ pub struct OrderFlow {
     pub avg_trade: f64,
     pub max_trade: f64,
     pub large_trades: Vec<LargeTrade>,
+    /// 最近成交（含小单）。
+    pub tape: Vec<LargeTrade>,
+    /// 画在 K 线上的气泡（≥ $10K）。
+    pub bubbles: Vec<LargeTrade>,
     pub asks: Vec<BookLevel>,
     pub bids: Vec<BookLevel>,
     /// 盘口 ±0.5% 内买盘金额占比（0–100）。
     pub bid_share: Option<f64>,
+    /// ±0.25% / ±0.5% / ±1% 的买盘占比。
+    pub imbalances: [f64; 3],
+    pub spread_bps: Option<f64>,
+    pub mid: Option<f64>,
     pub mark_price: Option<f64>,
     pub funding_rate: Option<f64>,
     pub open_interest: Option<f64>,
@@ -345,23 +353,52 @@ fn build_flow(
         (None, Some(ask)) => Some(ask.0),
         _ => None,
     };
-    let bid_share = mid.map(|mid| {
+    let share = |pct: f64| -> Option<f64> {
+        let mid = mid?;
         let bid_near: f64 = bids
             .iter()
-            .filter(|(price, _)| *price >= mid * 0.995)
+            .filter(|(price, _)| *price >= mid * (1.0 - pct))
             .map(|(price, qty)| price * qty)
             .sum();
         let ask_near: f64 = asks
             .iter()
-            .filter(|(price, _)| *price <= mid * 1.005)
+            .filter(|(price, _)| *price <= mid * (1.0 + pct))
             .map(|(price, qty)| price * qty)
             .sum();
         if bid_near + ask_near > 0.0 {
-            bid_near / (bid_near + ask_near) * 100.0
+            Some(bid_near / (bid_near + ask_near) * 100.0)
         } else {
-            50.0
+            None
         }
-    });
+    };
+    let imbalances = [
+        share(0.0025).unwrap_or(50.0),
+        share(0.005).unwrap_or(50.0),
+        share(0.01).unwrap_or(50.0),
+    ];
+    let bid_share = mid.map(|_| imbalances[1]);
+    let spread_bps = match (bids.first(), asks.first()) {
+        (Some(bid), Some(ask)) if bid.0 + ask.0 > 0.0 => {
+            let mid = (bid.0 + ask.0) / 2.0;
+            Some((ask.0 - bid.0) / mid * 10000.0)
+        }
+        _ => None,
+    };
+    let print = |trade: &AggTrade| LargeTrade {
+        time_ms: trade.time_ms,
+        price: trade.price,
+        qty: trade.qty,
+        notional: trade.price * trade.qty,
+        buy: !trade.buyer_is_maker,
+    };
+    let tape: Vec<LargeTrade> = trades.iter().rev().take(40).map(&print).collect();
+    let bubbles: Vec<LargeTrade> = trades
+        .iter()
+        .rev()
+        .filter(|trade| trade.price * trade.qty >= 10_000.0)
+        .take(160)
+        .map(print)
+        .collect();
     let levels = |rows: &[(f64, f64)], take: usize| -> Vec<BookLevel> {
         let rows = &rows[..rows.len().min(take)];
         let notionals: Vec<f64> = rows.iter().map(|(price, qty)| price * qty).collect();
@@ -392,9 +429,14 @@ fn build_flow(
         avg_trade,
         max_trade,
         large_trades,
+        tape,
+        bubbles,
         asks: levels(&asks, 10),
         bids: levels(&bids, 10),
         bid_share,
+        imbalances,
+        spread_bps,
+        mid,
         mark_price: stats.mark_price,
         funding_rate: stats.funding_rate,
         open_interest: stats.open_interest,

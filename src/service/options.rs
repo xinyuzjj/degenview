@@ -41,6 +41,7 @@ impl Asset {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Timeframe {
+    M5,
     M15,
     H1,
     H4,
@@ -48,10 +49,11 @@ pub enum Timeframe {
 }
 
 impl Timeframe {
-    pub const ALL: [Self; 4] = [Self::M15, Self::H1, Self::H4, Self::D1];
+    pub const ALL: [Self; 5] = [Self::M5, Self::M15, Self::H1, Self::H4, Self::D1];
 
     pub fn interval(self) -> &'static str {
         match self {
+            Self::M5 => "5m",
             Self::M15 => "15m",
             Self::H1 => "1h",
             Self::H4 => "4h",
@@ -61,6 +63,7 @@ impl Timeframe {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::M5 => "5m",
             Self::M15 => "15m",
             Self::H1 => "1h",
             Self::H4 => "4h",
@@ -231,7 +234,7 @@ fn parse_gex(text: &str) -> Result<Gex, String> {
         .ok_or_else(|| "GEX 数据不含资产价格".to_owned())?;
     let keys = [
         ("total", "全部"),
-        ("0dte", "0DTE"),
+        ("0dte", "当日"),
         ("weekly", "周"),
         ("monthly", "月"),
         ("quarterly", "季"),

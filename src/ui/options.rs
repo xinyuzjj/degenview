@@ -15,7 +15,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 const RIGHT_AXIS: f32 = 76.0;
-const LEFT_GUTTER: f32 = 88.0;
+const LEFT_GUTTER: f32 = 104.0;
 const PROFILE_GAP: f32 = 10.0;
 const TIME_AXIS: f32 = 24.0;
 const TOP_RESERVE: f32 = 48.0;
@@ -25,6 +25,8 @@ struct State {
     asset: Asset,
     timeframe: Timeframe,
     profile: usize,
+    show_mp: bool,
+    show_em: bool,
     bars: f32,
     offset: f32,
 }
@@ -35,6 +37,8 @@ impl Default for State {
             asset: Asset::Btc,
             timeframe: Timeframe::M15,
             profile: 0,
+            show_mp: false,
+            show_em: false,
             bars: 150.0,
             offset: 0.0,
         }
@@ -175,6 +179,18 @@ fn header(ui: &mut Ui, state: &mut State, snapshot: Option<&Snapshot>) {
                     }
                 }
             }
+            ui.add_space(10.0);
+            ui.checkbox(&mut state.show_mp, "最大痛点");
+            ui.checkbox(&mut state.show_em, "期望区间");
+            ui.label(kit::text(
+                "说明",
+                kit::size::CAPTION,
+                kit::REGULAR,
+                theme::text_tertiary(),
+            ))
+            .on_hover_text(
+                "FLIP：伽马翻转点（HVL），其上市场伽马为正，其下为负。\nP1 / P2：看涨墙（Call 侧阻力位）。\nN1 / N2：看跌墙（Put 侧支撑位）。\nMP：最大痛点（默认隐藏）。\nEM HIGH / EM LOW：1 日期望波动区间（默认隐藏）。\nSPOT：实时现货价格。",
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(14.0);
                 ui.label(kit::text(
@@ -332,7 +348,9 @@ fn chart(ui: &mut Ui, state: &mut State, snapshot: &Snapshot, error: Option<&str
     );
 
     // 1D 预期波动带
-    if let (Some(high_em), Some(low_em)) = (profile.em_high, profile.em_low) {
+    if state.show_em
+        && let (Some(high_em), Some(low_em)) = (profile.em_high, profile.em_low)
+    {
         let top = y_of(high_em).min(y_of(low_em)).max(plot.top());
         let bottom = y_of(high_em).max(y_of(low_em)).min(plot.bottom());
         if bottom > top {
@@ -375,7 +393,7 @@ fn chart(ui: &mut Ui, state: &mut State, snapshot: &Snapshot, error: Option<&str
     );
 
     // GEX 价位线与左侧标签
-    let levels = gex_levels(profile);
+    let levels = gex_levels(profile, spot, state.show_mp, state.show_em);
     for level in &levels {
         if let Some(value) = level.value
             && value >= low
@@ -403,7 +421,7 @@ fn chart(ui: &mut Ui, state: &mut State, snapshot: &Snapshot, error: Option<&str
     painter.text(
         profile_rect.left_top() + vec2(6.0, 5.0),
         Align2::LEFT_TOP,
-        format!("NET GEX · {}", profile.label),
+        format!("净 GEX 分布 · {}", profile.label),
         FontId::proportional(10.5),
         theme::text_secondary(),
     );
@@ -479,7 +497,7 @@ fn chart(ui: &mut Ui, state: &mut State, snapshot: &Snapshot, error: Option<&str
             state.asset.symbol(),
             state.timeframe.label(),
             (last.close - first.open) / first.open * 100.0,
-            time_label(snapshot.fetched_ms, Timeframe::M15)
+            time_label(snapshot.fetched_ms, state.timeframe)
         ),
         FontId::proportional(11.5),
         theme::text_secondary(),
@@ -487,7 +505,7 @@ fn chart(ui: &mut Ui, state: &mut State, snapshot: &Snapshot, error: Option<&str
     painter.text(
         pos2(rect.left() + 12.0, rect.top() + 19.0),
         Align2::LEFT_TOP,
-        legend_line(profile, gex),
+        legend_line(profile, gex, state.show_mp, state.show_em),
         FontId::proportional(10.0),
         theme::text_secondary(),
     );
@@ -531,89 +549,108 @@ struct Level {
     width: f32,
 }
 
-fn gex_levels(profile: &GexProfile) -> Vec<Level> {
-    vec![
+fn gex_levels(profile: &GexProfile, spot: f64, show_mp: bool, show_em: bool) -> Vec<Level> {
+    let mut levels = vec![
         Level {
-            label: "FLIP",
+            label: "翻转点",
             value: profile.flip,
             color: Color32::from_rgb(245, 200, 60),
             dashed: false,
             width: 2.0,
         },
         Level {
-            label: "P1",
+            label: "看涨墙1",
             value: profile.p1,
             color: Color32::from_rgb(80, 220, 120),
             dashed: false,
             width: 1.5,
         },
         Level {
-            label: "P2",
+            label: "看涨墙2",
             value: profile.p2,
             color: Color32::from_rgba_unmultiplied(80, 220, 120, 170),
             dashed: true,
             width: 1.0,
         },
         Level {
-            label: "N1",
+            label: "看跌墙1",
             value: profile.n1,
             color: Color32::from_rgb(245, 105, 90),
             dashed: false,
             width: 1.5,
         },
         Level {
-            label: "N2",
+            label: "看跌墙2",
             value: profile.n2,
             color: Color32::from_rgba_unmultiplied(245, 105, 90, 170),
             dashed: true,
             width: 1.0,
         },
         Level {
-            label: "MP",
+            label: "现货",
+            value: (spot > 0.0).then_some(spot),
+            color: Color32::from_white_alpha(170),
+            dashed: true,
+            width: 1.0,
+        },
+    ];
+    if show_mp {
+        levels.push(Level {
+            label: "最大痛点",
             value: profile.max_pain,
             color: Color32::from_gray(155),
             dashed: true,
             width: 1.0,
-        },
-        Level {
-            label: "EM+",
+        });
+    }
+    if show_em {
+        levels.push(Level {
+            label: "期望上沿",
             value: profile.em_high,
             color: Color32::from_rgb(90, 160, 255),
             dashed: true,
             width: 1.0,
-        },
-        Level {
-            label: "EM-",
+        });
+        levels.push(Level {
+            label: "期望下沿",
             value: profile.em_low,
             color: Color32::from_rgb(90, 160, 255),
             dashed: true,
             width: 1.0,
-        },
-    ]
+        });
+    }
+    levels
 }
 
-fn legend_line(profile: &GexProfile, gex: &Gex) -> String {
+fn legend_line(profile: &GexProfile, gex: &Gex, show_mp: bool, show_em: bool) -> String {
     let mut parts = Vec::new();
     if let Some(flip) = profile.flip {
-        parts.push(format!("FLIP {}", fmt_price(flip)));
+        parts.push(format!("翻转点(HVL) {}", fmt_price(flip)));
     }
     if let Some(p1) = profile.p1 {
-        parts.push(format!("P1 {}", fmt_price(p1)));
+        parts.push(format!("看涨墙P1 {}", fmt_price(p1)));
     }
     if let Some(p2) = profile.p2 {
-        parts.push(format!("P2 {}", fmt_price(p2)));
+        parts.push(format!("看涨墙P2 {}", fmt_price(p2)));
     }
     if let Some(n1) = profile.n1 {
-        parts.push(format!("N1 {}", fmt_price(n1)));
+        parts.push(format!("看跌墙N1 {}", fmt_price(n1)));
     }
     if let Some(n2) = profile.n2 {
-        parts.push(format!("N2 {}", fmt_price(n2)));
+        parts.push(format!("看跌墙N2 {}", fmt_price(n2)));
     }
-    if let Some(mp) = profile.max_pain {
-        parts.push(format!("MP {}", fmt_price(mp)));
+    if show_mp
+        && let Some(mp) = profile.max_pain
+    {
+        parts.push(format!("最大痛点 {}", fmt_price(mp)));
     }
-    if let (Some(low), Some(high)) = (profile.em_low, profile.em_high) {
-        parts.push(format!("EM {}–{}", fmt_price(low), fmt_price(high)));
+    if show_em
+        && let (Some(low), Some(high)) = (profile.em_low, profile.em_high)
+    {
+        parts.push(format!("期望区间 {}–{}", fmt_price(low), fmt_price(high)));
+    }
+    if gex.spot > 0.0 {
+        parts.push(format!("现货 {}", fmt_price(gex.spot)));
     }
     if let Some(total) = gex.total_gex {
         parts.push(format!("净 GEX {}", compact_signed(total)));
@@ -680,7 +717,7 @@ fn time_label(ms: i64, timeframe: Timeframe) -> String {
     match timeframe {
         Timeframe::D1 => at.strftime("%m-%d").to_string(),
         Timeframe::H4 | Timeframe::H1 => at.strftime("%m-%d %H:%M").to_string(),
-        Timeframe::M15 => at.strftime("%H:%M").to_string(),
+        Timeframe::M5 | Timeframe::M15 => at.strftime("%H:%M").to_string(),
     }
 }
 
