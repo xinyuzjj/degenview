@@ -6,7 +6,7 @@ use crate::host::depth::DepthHost;
 use crate::service::notify::Notify;
 use crate::service::options::Timeframe;
 use crate::service::orderflow::{self, LargeTrade, OrderFlow, Snapshot};
-use crate::ui::market_flow::{self, BookBody, BookFeed, MarketFlowState, Mode};
+use crate::ui::market_flow::{self, BookBody, BookFeed, BookViewState};
 use crate::ui::{kit, theme};
 use degenview_market_core::depth::{DepthMarket, DepthSnapshot, Link, View as DepthView};
 use degenview_market_core::exchange::{Exchange, ExchangeMarket, Market};
@@ -68,7 +68,7 @@ struct State {
     symbol: String,
     timeframe: Timeframe,
     range_mode: RangeMode,
-    market_flow: MarketFlowState,
+    book: BookViewState,
     heat: VecDeque<HeatFrame>,
     last_sample_ms: i64,
 }
@@ -79,10 +79,7 @@ impl Default for State {
             symbol: "BTCUSDT.P".to_owned(),
             timeframe: Timeframe::M5,
             range_mode: RangeMode::Fit,
-            market_flow: MarketFlowState {
-                mode: Mode::Book,
-                ..Default::default()
-            },
+            book: BookViewState::default(),
             heat: VecDeque::new(),
             last_sample_ms: 0,
         }
@@ -141,9 +138,18 @@ fn show(ui: &mut Ui, depth_host: &DepthHost) {
             symbol: native.to_owned(),
             quote: Some("USDT".to_owned()),
         };
-        state.market_flow.mode = Mode::Book;
-        state.market_flow.book.follow(Some(&market));
-        let depth = depth_host.watch(ui.ctx(), &market, state.market_flow.book.view());
+        state.book.follow(Some(&market));
+        let book_depth = depth_host.watch(ui.ctx(), &market, state.book.view());
+        // 盘口热力/右侧深度用独立视图：不受订单簿聚合档位影响，覆盖价格范围控制选出的区间。
+        let chart_depth = depth_host.watch(
+            ui.ctx(),
+            &market,
+            DepthView {
+                group: None,
+                centre: None,
+                rows: 400,
+            },
+        );
         egui::Panel::right("orderflow-orderbook")
             .resizable(true)
             .default_size(380.0)
@@ -155,19 +161,20 @@ fn show(ui: &mut Ui, depth_host: &DepthHost) {
                     .inner_margin(egui::Margin::same(10)),
             )
             .show(ui, |ui| {
+                ui.label(kit::text(
+                    "订单簿",
+                    kit::size::HEADLINE,
+                    kit::SEMIBOLD,
+                    theme::text_primary(),
+                ));
+                ui.add_space(6.0);
                 let feed = BookFeed {
                     venue: market.venue,
                     symbol: &market.symbol,
                     quote: market.quote.as_deref(),
-                    snapshot: &depth,
+                    snapshot: &book_depth,
                 };
-                state.market_flow.mode = Mode::Book;
-                let _ = market_flow::show(
-                    ui,
-                    &mut state.market_flow,
-                    &market_flow::Body::Book(BookBody { feed: Some(feed) }),
-                );
-                state.market_flow.mode = Mode::Book;
+                market_flow::show_book(ui, &mut state.book, &BookBody { feed: Some(feed) });
             });
         egui::CentralPanel::default()
             .frame(
@@ -176,7 +183,7 @@ fn show(ui: &mut Ui, depth_host: &DepthHost) {
                     .inner_margin(egui::Margin::ZERO),
             )
             .show(ui, |ui| {
-                chart(ui, &mut state, snapshot, &depth, view.error.as_deref());
+                chart(ui, &mut state, snapshot, &chart_depth, view.error.as_deref());
             });
     } else {
         egui::CentralPanel::default()
@@ -725,6 +732,13 @@ fn chart(
         let radius = (scale * 3.0).clamp(2.5, 10.0) as f32;
         painter.circle_filled(pos2(x, y), radius, with_alpha(color, 105));
         painter.circle_stroke(pos2(x, y), radius, Stroke::new(1.2, color));
+        painter.text(
+            pos2(x, y - radius - 3.0),
+            Align2::CENTER_BOTTOM,
+            fmt_usd(trade.notional),
+            FontId::proportional(9.5),
+            Color32::from_white_alpha(228),
+        );
         bubble_hits.push((pos2(x, y), radius, trade));
     }
 
