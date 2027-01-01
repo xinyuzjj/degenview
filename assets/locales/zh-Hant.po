@@ -2849,7 +2849,7 @@ msgstr "買進一項資產，或匯入帳本。"
 
 #: src/ui/settings/about.rs
 msgid "Buy me a coffee. It keeps development going"
-msgstr "請我喝杯咖啡，支持持續開發"
+msgstr "在愛發電贊助本專案，支持持續開發"
 
 #: src/ui/trade/order_sheet/form.rs
 msgid "Buy {asset}"
@@ -17052,7 +17052,7 @@ msgstr "原始碼"
 
 #: src/ui/settings/about.rs
 msgid "Source code, issues and releases"
-msgstr "原始碼、問題和發行版本"
+msgstr "xinyuzjj/degenview 原始碼、問題和發行版本"
 
 #: src/ui/portfolio/transactions.rs
 msgid "Source: {source}"
@@ -17646,7 +17646,7 @@ msgstr "超級趨勢翻轉"
 
 #: src/ui/settings/about.rs
 msgid "Support DegenView"
-msgstr "支持 DegenView"
+msgstr "愛發電贊助"
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "Support this project by buying me a coffee"

@@ -186,7 +186,7 @@ pub fn show(ui: &mut Ui, updates: &UpdateHost) -> Outcome {
                                 ui,
                                 egui::include_image!("../../../assets/brand/github.svg"),
                                 Color32::from_rgb(24, 23, 23),
-                                "GitHub",
+                                "GitHub · xinyuzjj/degenview",
                                 tr!("Source code, issues and releases"),
                                 REPOSITORY_URL,
                             );

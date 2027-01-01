@@ -2776,7 +2776,7 @@ msgstr "买入一个资产，或导入账本。"
 
 #: src/ui/settings/about.rs
 msgid "Buy me a coffee. It keeps development going"
-msgstr "给我买杯咖啡，支持持续开发"
+msgstr "在爱发电赞助本项目，支持持续开发"
 
 #: src/ui/trade/order_sheet/form.rs
 msgid "Buy {asset}"
@@ -15181,7 +15181,7 @@ msgstr "源代码"
 
 #: src/ui/settings/about.rs
 msgid "Source code, issues and releases"
-msgstr "源代码、问题和发布版本"
+msgstr "xinyuzjj/degenview 源代码、问题和发布版本"
 
 #: src/ui/portfolio/transactions.rs
 msgid "Source: {source}"
@@ -15676,11 +15676,11 @@ msgstr "超级趋势翻转"
 
 #: src/ui/settings/about.rs
 msgid "Support DegenView"
-msgstr "支持 DegenView"
+msgstr "爱发电赞助"
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "Support this project by buying me a coffee"
-msgstr "请我喝杯咖啡，支持这个项目"
+msgstr "在爱发电赞助本项目"
 
 #: src/model/alert/mod.rs src/model/portfolio/mod.rs
 msgid "Swiss Franc"
@@ -18660,7 +18660,7 @@ msgstr "仅查看"
 
 #: src/ui/window/tab_bar/mod.rs
 msgid "View project on GitHub"
-msgstr "在 GitHub 上查看项目"
+msgstr "在 GitHub 上查看 xinyuzjj/degenview"
 
 #: src/ui/portfolio/sheets.rs
 msgid "Viewing"
