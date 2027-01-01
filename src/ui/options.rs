@@ -45,7 +45,7 @@ impl Default for State {
     }
 }
 
-static OPEN: AtomicBool = AtomicBool::new(true);
+static OPEN: AtomicBool = AtomicBool::new(false);
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
 
 fn viewport_id() -> egui::ViewportId {
