@@ -43,8 +43,8 @@ pub fn is_about(article: &Article, query: &Query, names: &CoinNames) -> bool {
         },
         // Yahoo's answers are kept per question, so they are matched by who asked.
         NewsFeed::Yahoo => true,
-        NewsFeed::Cointelegraph | NewsFeed::TheBlock | NewsFeed::Decrypt => match subject {
-            Subject::Coin { ticker } => mentions(&article.headline, ticker, names.get(ticker)),
+        NewsFeed::Odaily | NewsFeed::Panews | NewsFeed::CointelegraphZh => match subject {
+            Subject::Coin { ticker } => mentions_chinese(&article.headline, ticker, names.get(ticker)),
             _ => false,
         },
     })
@@ -121,6 +121,64 @@ fn words(text: &str) -> Vec<(usize, &str)> {
         .filter(|word| !word.is_empty())
         .map(|word| (word.as_ptr() as usize - text.as_ptr() as usize, word))
         .collect()
+}
+
+/// Chinese coin names as the Chinese publishers write them, by ticker.
+const CHINESE_COIN_NAMES: [(&str, &str); 22] = [
+    ("BTC", "比特币"),
+    ("ETH", "以太坊"),
+    ("SOL", "索拉纳"),
+    ("XRP", "瑞波币"),
+    ("BNB", "币安币"),
+    ("DOGE", "狗狗币"),
+    ("ADA", "艾达币"),
+    ("TRX", "波场"),
+    ("LTC", "莱特币"),
+    ("BCH", "比特币现金"),
+    ("DOT", "波卡"),
+    ("AVAX", "雪崩"),
+    ("SHIB", "柴犬币"),
+    ("PEPE", "佩佩币"),
+    ("UNI", "Uniswap"),
+    ("LINK", "Chainlink"),
+    ("TON", "Toncoin"),
+    ("SUI", "Sui"),
+    ("APT", "Aptos"),
+    ("ARB", "Arbitrum"),
+    ("OP", "Optimism"),
+    ("FIL", "Filecoin"),
+];
+
+/// Whether a Chinese publisher's headline names `ticker`: an ASCII ticker on its own, the
+/// English name, or the Chinese name the publishers use (`比特币`, `以太坊`). Chinese text has no
+/// spaces around a ticker (`BTC跌破49000美元`), so the ASCII boundaries are what delimit it.
+fn mentions_chinese(headline: &str, ticker: &str, name: Option<&String>) -> bool {
+    mentions(headline, ticker, name)
+        || ascii_ticker(headline, ticker)
+        || CHINESE_COIN_NAMES
+            .iter()
+            .find(|(of, _)| *of == ticker)
+            .is_some_and(|(_, alias)| {
+                let headline = if ticker == "BTC" {
+                    headline.replace("比特币现金", "")
+                } else {
+                    (*headline).to_owned()
+                };
+                headline.contains(alias)
+            })
+}
+
+/// `ticker` in `headline` with no ASCII letter or digit touching either end.
+fn ascii_ticker(headline: &str, ticker: &str) -> bool {
+    if ticker.len() < 2 || WORDS.contains(&ticker) {
+        return false;
+    }
+    headline.match_indices(ticker).any(|(at, _)| {
+        let before = headline[..at].chars().next_back();
+        let after = headline[at + ticker.len()..].chars().next();
+        !before.is_some_and(|c| c.is_ascii_alphanumeric())
+            && !after.is_some_and(|c| c.is_ascii_alphanumeric())
+    })
 }
 
 /// Whether Yahoo tags `article` with the coin trading as `ticker` (`SUI-USD`, `SUI20947-USD`). Its

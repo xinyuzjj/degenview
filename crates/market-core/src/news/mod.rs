@@ -11,9 +11,9 @@ pub use text::plain_text;
 pub enum NewsFeed {
     Alpaca,
     Yahoo,
-    Cointelegraph,
-    TheBlock,
-    Decrypt,
+    Odaily,
+    Panews,
+    CointelegraphZh,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

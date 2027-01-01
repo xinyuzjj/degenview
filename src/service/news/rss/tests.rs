@@ -28,10 +28,10 @@ const FEED: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 
 #[test]
 fn a_feed_becomes_stories_with_its_summary_and_a_web_link() {
-    let stories = parse(NewsFeed::Decrypt, "Decrypt", FEED).expect("a feed");
+    let stories = parse(NewsFeed::Odaily, "Odaily", FEED).expect("a feed");
     assert_eq!(stories.len(), 2);
     let first = &stories[0];
-    assert_eq!(first.id, "Decrypt:1");
+    assert_eq!(first.id, "Odaily:1");
     assert_eq!(first.headline, "Bitcoin & ether rise");
     assert_eq!(first.body, "The summary.");
     assert_eq!(first.url.as_deref(), Some("https://example.com/a"));
@@ -41,9 +41,9 @@ fn a_feed_becomes_stories_with_its_summary_and_a_web_link() {
 
 #[test]
 fn a_page_that_is_not_a_feed_is_none() {
-    assert_eq!(parse(NewsFeed::Decrypt, "Decrypt", "<html></html>"), None);
+    assert_eq!(parse(NewsFeed::Odaily, "Odaily", "<html></html>"), None);
     assert_eq!(
-        parse(NewsFeed::Decrypt, "Decrypt", "Just a moment..."),
+        parse(NewsFeed::Odaily, "Odaily", "Just a moment..."),
         None
     );
 }

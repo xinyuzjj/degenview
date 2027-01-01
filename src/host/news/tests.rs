@@ -52,7 +52,11 @@ impl Feeds for Fake {
         Ok(vec![story("searched", NewsFeed::Yahoo, 150)])
     }
 
-    fn publication(&self, _: NewsFeed) -> Result<Vec<Article>, Error> {
+    fn publication(&self, feed: NewsFeed) -> Result<Vec<Article>, Error> {
+        lock(&self.asked).push(format!("publication {feed:?}"));
+        if self.broken {
+            return Err(Error("down".to_owned()));
+        }
         Ok(Vec::new())
     }
 
@@ -80,11 +84,23 @@ fn apple() -> Query {
     .expect("a query")
 }
 
+fn bitcoin() -> Query {
+    Query::about([Subject::Coin {
+        ticker: "BTC".to_owned(),
+    }])
+    .expect("a query")
+}
+
 /// Looks again and again, as frames would, until `done`.
-fn look_until(host: &NewsHost, ctx: &egui::Context, done: impl Fn(&News) -> bool) -> News {
+fn look_until(
+    host: &NewsHost,
+    ctx: &egui::Context,
+    query: &Query,
+    done: impl Fn(&News) -> bool,
+) -> News {
     let started = Instant::now();
     loop {
-        let news = host.view(ctx, &apple(), false);
+        let news = host.view(ctx, query, false);
         if done(&news) {
             return news;
         }
@@ -98,33 +114,33 @@ fn ids(news: &News) -> Vec<&str> {
 }
 
 #[test]
-fn every_feed_of_a_share_is_asked_once_and_older_pages_on_demand() {
+fn every_chinese_publisher_is_asked_once_for_a_coin() {
     let fake = Arc::new(Fake::default());
     let host = NewsHost::new(fake.clone());
     let ctx = egui::Context::default();
-    assert!(host.view(&ctx, &apple(), false).loading);
-    let news = look_until(&host, &ctx, |news| !news.loading);
-    assert_eq!(ids(&news), ["new", "searched"]);
-    assert!(news.more);
-    host.older(&ctx, &apple());
-    let news = look_until(&host, &ctx, |news| news.articles.len() == 3);
-    assert_eq!(ids(&news), ["new", "searched", "old"]);
-    assert!(!news.more);
+    assert!(host.view(&ctx, &bitcoin(), false).loading);
+    let news = look_until(&host, &ctx, &bitcoin(), |news| !news.loading);
+    assert!(news.articles.is_empty());
+    assert!(!news.failed && !news.more);
     let mut asked = lock(&fake.asked).clone();
     asked.sort();
-    assert_eq!(asked, ["alpaca None", "alpaca Some(\"2\")", "yahoo AAPL"]);
+    let mut expected: Vec<String> = PUBLICATIONS
+        .iter()
+        .map(|(feed, _, _)| format!("publication {feed:?}"))
+        .collect();
+    expected.sort();
+    assert_eq!(asked, expected);
 }
 
 #[test]
-fn a_list_without_alpaca_still_has_the_other_feeds() {
-    let host = NewsHost::new(Arc::new(Fake {
-        signed_out: true,
-        ..Fake::default()
-    }));
+fn a_stock_list_asks_no_chinese_publishers_and_waits_for_nobody() {
+    let fake = Arc::new(Fake::default());
+    let host = NewsHost::new(fake.clone());
     let ctx = egui::Context::default();
-    let news = look_until(&host, &ctx, |news| !news.loading);
-    assert_eq!(ids(&news), ["searched"]);
-    assert!(!news.failed && !news.more);
+    let news = host.view(&ctx, &apple(), false);
+    assert!(!news.loading && !news.failed);
+    assert!(news.articles.is_empty());
+    assert!(lock(&fake.asked).is_empty());
 }
 
 #[test]
@@ -136,8 +152,7 @@ fn a_list_no_feed_could_fill_says_so_signed_in_or_not() {
             ..Fake::default()
         }));
         let ctx = egui::Context::default();
-        // Signed out, Alpaca's login is not asked about, so the fake answers without failing.
-        let news = look_until(&host, &ctx, |news| !news.loading);
+        let news = look_until(&host, &ctx, &bitcoin(), |news| !news.loading);
         assert!(news.failed, "signed out: {signed_out}");
     }
 }
@@ -199,27 +214,28 @@ fn a_story_dated_ahead_of_this_clock_is_dated_by_when_it_was_had() {
 }
 
 #[test]
-fn another_login_asks_alpaca_again() {
-    let fake = Arc::new(Fake::default());
-    let host = NewsHost::new(fake.clone());
-    let ctx = egui::Context::default();
-    look_until(&host, &ctx, |news| !news.loading);
-    *lock(&fake.revision) += 1;
-    look_until(&host, &ctx, |news| !news.loading);
-    let asked = lock(&fake.asked);
-    assert_eq!(
-        asked.iter().filter(|a| *a == "alpaca None").count(),
-        2,
-        "{asked:?}"
-    );
+fn a_coin_never_asks_alpaca_or_yahoo() {
+    let asks = asks(&bitcoin());
+    assert!(!asks.is_empty());
+    assert!(asks
+        .iter()
+        .all(|ask| matches!(ask, Ask::Publication(_))));
 }
 
 #[test]
 fn the_market_as_a_whole_is_asked_of_every_feed() {
     let asks = asks(&Query::Everything);
-    assert!(asks.contains(&Ask::Alpaca(Vec::new())));
-    assert!(asks.contains(&Ask::Publication(NewsFeed::Decrypt)));
-    assert!(asks.iter().any(|ask| matches!(ask, Ask::Yahoo(_))));
+    assert_eq!(
+        asks,
+        PUBLICATIONS
+            .iter()
+            .map(|(feed, _, _)| Ask::Publication(*feed))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        asks.iter()
+            .all(|ask| matches!(ask, Ask::Publication(NewsFeed::Odaily | NewsFeed::Panews | NewsFeed::CointelegraphZh)))
+    );
 }
 
 #[test]

@@ -107,6 +107,28 @@ fn a_name_that_is_an_ordinary_word_counts_only_as_a_name() {
 }
 
 #[test]
+fn chinese_headlines_name_a_coin_by_ticker_or_chinese_name() {
+    let names = CoinNames::from([("BTC".to_owned(), "Bitcoin".to_owned())]);
+    let about = |ticker: &str| {
+        Query::about([Subject::Coin {
+            ticker: ticker.to_owned(),
+        }])
+        .expect("a query")
+    };
+    let coin = |ticker: &str, headline: &str| {
+        let article = story("x", NewsFeed::Odaily, headline, 0, "");
+        is_about(&article, &about(ticker), &names)
+    };
+    assert!(coin("BTC", "BTC跌破49000美元，日内下跌 1.35%"));
+    assert!(coin("BTC", "比特币价格测试4.9万美元"));
+    assert!(!coin("BTC", "BTCQ 基金上涨"));
+    // 比特币现金 is Bitcoin Cash, not Bitcoin.
+    assert!(!coin("BTC", "比特币现金突破新高"));
+    assert!(coin("BCH", "比特币现金突破新高"));
+    assert!(coin("ETH", "以太坊完成升级"));
+}
+
+#[test]
 fn a_query_keeps_what_each_feed_can_say_it_is_about() {
     let about = Query::about([
         Subject::Share {
@@ -122,8 +144,8 @@ fn a_query_keeps_what_each_feed_can_say_it_is_about() {
     apple.tickers = vec!["AAPL".to_owned()];
     let mut other = apple.clone();
     other.tickers = vec!["MSFT".to_owned()];
-    let bitcoin = story("b", NewsFeed::TheBlock, "Bitcoin falls", 0, "");
-    let ether = story("c", NewsFeed::Decrypt, "Ether falls", 0, "");
+    let bitcoin = story("b", NewsFeed::Odaily, "Bitcoin falls", 0, "");
+    let ether = story("c", NewsFeed::Panews, "Ether falls", 0, "");
     for (article, kept) in [
         (&apple, true),
         (&other, false),

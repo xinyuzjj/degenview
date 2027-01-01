@@ -16,19 +16,23 @@ use degenview_market_core::DataSource;
 use degenview_market_core::market::well_known;
 use degenview_market_core::news::{Article, NewsFeed};
 
-/// The publishers read over RSS, with where each one's feed is.
+/// The Chinese publishers read over RSS, with where each one's feed is.
 pub const PUBLICATIONS: [(NewsFeed, &str, &str); 3] = [
     (
-        NewsFeed::Cointelegraph,
-        "Cointelegraph",
-        "https://cointelegraph.com/rss",
+        NewsFeed::Odaily,
+        "Odaily星球日报",
+        "https://rss.odaily.news/rss/newsflash",
     ),
     (
-        NewsFeed::TheBlock,
-        "The Block",
-        "https://www.theblock.co/rss.xml",
+        NewsFeed::Panews,
+        "PANews",
+        "https://rss.panewslab.com/zh/tvsq/rss",
     ),
-    (NewsFeed::Decrypt, "Decrypt", "https://decrypt.co/feed"),
+    (
+        NewsFeed::CointelegraphZh,
+        "Cointelegraph中文",
+        "https://cn.cointelegraph.com/rss",
+    ),
 ];
 
 /// Why a feed could not be read. The panel says only that news could not be loaded; this is for

@@ -39,7 +39,7 @@ fn pictured<'a>(article: &'a Article, mark: Option<&'a Mark>) -> Vec<(DataSource
     let source = match article.feed {
         NewsFeed::Alpaca => Some(DataSource::Alpaca),
         NewsFeed::Yahoo => Some(DataSource::Yahoo),
-        NewsFeed::Cointelegraph | NewsFeed::TheBlock | NewsFeed::Decrypt => None,
+        NewsFeed::Odaily | NewsFeed::Panews | NewsFeed::CointelegraphZh => None,
     };
     let named: Vec<_> = source
         .into_iter()
@@ -118,7 +118,7 @@ mod tests {
                 (DataSource::Alpaca, "C"),
             ]
         );
-        let unnamed = article(NewsFeed::Decrypt, &[]);
+        let unnamed = article(NewsFeed::Panews, &[]);
         assert_eq!(
             pictured(&unnamed, Some(&mark)),
             [(DataSource::Binance, "BTCUSDT")]

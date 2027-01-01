@@ -42,9 +42,6 @@ const HEARD: usize = 500;
 const LEASE: Duration = Duration::from_secs(30);
 const RENEW: Duration = Duration::from_secs(10);
 
-/// The markets whose news stands for the market as a whole.
-const MARKET_WIDE: [&str; 6] = ["^GSPC", "^IXIC", "^DJI", "GC=F", "CL=F", "EURUSD=X"];
-
 /// The news of one query, as far as it is known.
 #[derive(Clone, Default)]
 pub struct News {
@@ -70,48 +67,28 @@ enum Ask {
     Publication(NewsFeed),
 }
 
-/// What is asked for the stories of `query`.
+/// What is asked for the stories of `query`: only the Chinese publishers. Alpaca and Yahoo carry
+/// English stories, which this fork leaves out rather than translating.
 fn asks(query: &Query) -> Vec<Ask> {
-    let mut asks = Vec::new();
     let publications = || {
         PUBLICATIONS
             .iter()
             .map(|(feed, _, _)| Ask::Publication(*feed))
     };
     match query {
-        Query::Everything => {
-            asks.push(Ask::Alpaca(Vec::new()));
-            asks.extend(MARKET_WIDE.map(|symbol| {
-                Ask::Yahoo(Subject::Quoted {
-                    symbol: symbol.to_owned(),
-                })
-            }));
-            asks.extend(publications());
-        }
+        Query::Everything => publications().collect(),
         Query::About(subjects) => {
-            let mut tickers: Vec<String> = subjects
-                .iter()
-                .filter_map(|subject| match subject {
-                    Subject::Share { ticker } => Some(ticker.clone()),
-                    _ => None,
-                })
-                .collect();
-            tickers.sort();
-            tickers.dedup();
-            if !tickers.is_empty() {
-                asks.push(Ask::Alpaca(tickers));
-            }
-            asks.extend(subjects.iter().cloned().map(Ask::Yahoo));
-            // The publishers write about coins only.
+            // The publications write about coins only.
             if subjects
                 .iter()
                 .any(|subject| matches!(subject, Subject::Coin { .. }))
             {
-                asks.extend(publications());
+                publications().collect()
+            } else {
+                Vec::new()
             }
         }
     }
-    asks
 }
 
 /// One answer.
