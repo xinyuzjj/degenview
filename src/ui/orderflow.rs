@@ -7,6 +7,7 @@ use crate::service::notify::Notify;
 use crate::service::options::Timeframe;
 use crate::service::orderflow::{self, LargeTrade, OrderFlow, Snapshot};
 use crate::ui::market_flow::{self, BookBody, BookFeed, BookViewState};
+use crate::ui::icons::Icon;
 use crate::ui::{kit, theme};
 use degenview_market_core::depth::{DepthMarket, DepthSnapshot, Link, View as DepthView};
 use degenview_market_core::exchange::{Exchange, ExchangeMarket, Market};
@@ -66,6 +67,7 @@ impl RangeMode {
 
 struct State {
     symbol: String,
+    symbol_query: String,
     timeframe: Timeframe,
     range_mode: RangeMode,
     book: BookViewState,
@@ -77,6 +79,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             symbol: "BTCUSDT.P".to_owned(),
+            symbol_query: String::new(),
             timeframe: Timeframe::M5,
             range_mode: RangeMode::Fit,
             book: BookViewState::default(),
@@ -217,6 +220,80 @@ fn show(ui: &mut Ui, depth_host: &DepthHost) {
     }
 }
 
+fn searchable_symbol_picker(
+    ui: &mut Ui,
+    width: f32,
+    labels: &[String],
+    selected: usize,
+    query: &mut String,
+) -> Option<usize> {
+    let current = labels.get(selected).map(String::as_str);
+    let response = kit::picker_trigger(ui, width, 34.0, current, "", true);
+    let popup_id = egui::Popup::default_response_id(&response);
+    let was_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    if !was_open {
+        query.clear();
+    }
+    let mut chosen = None;
+    let popup = egui::Popup::menu(&response)
+        .frame(kit::menu_frame())
+        .width(240.0)
+        .gap(4.0);
+    kit::show_popup(&response, popup, |ui| {
+        ui.set_min_width(220.0);
+        let event = kit::search_box::compact_search_box(
+            ui,
+            Icon::Magnifier,
+            query,
+            false,
+            "搜索合约…",
+            ui.make_persistent_id("orderflow-symbol-search"),
+            !was_open,
+        );
+        let needle = query.trim().to_lowercase();
+        let filtered: Vec<usize> = labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| needle.is_empty() || label.to_lowercase().contains(&needle))
+            .map(|(index, _)| index)
+            .collect();
+        if event.submitted || event.changed {
+            if event.submitted && !filtered.is_empty() {
+                chosen = Some(filtered[0]);
+                ui.close();
+            }
+        }
+        ui.add_space(4.0);
+        egui::ScrollArea::vertical()
+            .id_salt("orderflow-symbol-search-list")
+            .max_height(260.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                if filtered.is_empty() {
+                    ui.label(kit::text(
+                        "没有匹配合约",
+                        kit::size::CAPTION,
+                        kit::REGULAR,
+                        theme::text_tertiary(),
+                    ));
+                }
+                for index in filtered {
+                    let clicked = kit::menu_item_marked(
+                        ui,
+                        Icon::Check,
+                        &labels[index],
+                        index == selected,
+                    );
+                    if clicked {
+                        chosen = Some(index);
+                        ui.close();
+                    }
+                }
+            });
+    });
+    chosen
+}
+
 fn header(ui: &mut Ui, state: &mut State) {
     let width = ui.available_width();
     ui.allocate_ui_with_layout(
@@ -255,7 +332,8 @@ fn header(ui: &mut Ui, state: &mut State) {
                         kit::REGULAR,
                         theme::text_tertiary(),
                     ));
-                    if let Some(picked) = kit::menu_picker(ui, 150.0, &symbols, selected, true)
+                    if let Some(picked) =
+                        searchable_symbol_picker(ui, 150.0, &symbols, selected, &mut state.symbol_query)
                         && symbols[picked] != state.symbol
                     {
                         state.symbol = symbols[picked].clone();
