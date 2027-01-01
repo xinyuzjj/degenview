@@ -189,7 +189,7 @@ fn header(ui: &mut Ui, state: &mut State, snapshot: Option<&Snapshot>) {
                 theme::text_tertiary(),
             ))
             .on_hover_text(
-                "FLIP：伽马翻转点（HVL），其上市场伽马为正，其下为负。\nP1 / P2：看涨墙（Call 侧阻力位）。\nN1 / N2：看跌墙（Put 侧支撑位）。\nMP：最大痛点（默认隐藏）。\nEM HIGH / EM LOW：1 日期望波动区间（默认隐藏）。\nSPOT：实时现货价格。",
+                "FLIP：伽马翻转点（HVL），其上市场伽马为正，其下为负。\nP1 / P2：阻力位。\nN1 / N2：支撑位。\nMP：最大痛点（默认隐藏）。\nEM HIGH / EM LOW：1 日期望波动区间（默认隐藏）。\nSPOT：实时现货价格。",
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(14.0);
@@ -559,28 +559,28 @@ fn gex_levels(profile: &GexProfile, spot: f64, show_mp: bool, show_em: bool) -> 
             width: 2.0,
         },
         Level {
-            label: "看涨墙1",
+            label: "阻力1",
             value: profile.p1,
             color: Color32::from_rgb(80, 220, 120),
             dashed: false,
             width: 1.5,
         },
         Level {
-            label: "看涨墙2",
+            label: "阻力2",
             value: profile.p2,
             color: Color32::from_rgba_unmultiplied(80, 220, 120, 170),
             dashed: true,
             width: 1.0,
         },
         Level {
-            label: "看跌墙1",
+            label: "支撑1",
             value: profile.n1,
             color: Color32::from_rgb(245, 105, 90),
             dashed: false,
             width: 1.5,
         },
         Level {
-            label: "看跌墙2",
+            label: "支撑2",
             value: profile.n2,
             color: Color32::from_rgba_unmultiplied(245, 105, 90, 170),
             dashed: true,
@@ -628,16 +628,16 @@ fn legend_line(profile: &GexProfile, gex: &Gex, show_mp: bool, show_em: bool) ->
         parts.push(format!("翻转点(HVL) {}", fmt_price(flip)));
     }
     if let Some(p1) = profile.p1 {
-        parts.push(format!("看涨墙P1 {}", fmt_price(p1)));
+        parts.push(format!("阻力P1 {}", fmt_price(p1)));
     }
     if let Some(p2) = profile.p2 {
-        parts.push(format!("看涨墙P2 {}", fmt_price(p2)));
+        parts.push(format!("阻力P2 {}", fmt_price(p2)));
     }
     if let Some(n1) = profile.n1 {
-        parts.push(format!("看跌墙N1 {}", fmt_price(n1)));
+        parts.push(format!("支撑N1 {}", fmt_price(n1)));
     }
     if let Some(n2) = profile.n2 {
-        parts.push(format!("看跌墙N2 {}", fmt_price(n2)));
+        parts.push(format!("支撑N2 {}", fmt_price(n2)));
     }
     if show_mp
         && let Some(mp) = profile.max_pain
@@ -717,7 +717,7 @@ fn time_label(ms: i64, timeframe: Timeframe) -> String {
     match timeframe {
         Timeframe::D1 => at.strftime("%m-%d").to_string(),
         Timeframe::H4 | Timeframe::H1 => at.strftime("%m-%d %H:%M").to_string(),
-        Timeframe::M5 | Timeframe::M15 => at.strftime("%H:%M").to_string(),
+        Timeframe::M1 | Timeframe::M5 | Timeframe::M15 => at.strftime("%H:%M").to_string(),
     }
 }
 

@@ -58,7 +58,7 @@ pub struct BookBody<'a> {
     pub feed: Option<BookFeed<'a>>,
 }
 
-pub(super) fn show(ui: &mut Ui, state: &mut BookViewState, body: &BookBody<'_>) {
+pub fn show(ui: &mut Ui, state: &mut BookViewState, body: &BookBody<'_>) {
     let area = ui.available_rect_before_wrap();
     let Some(feed) = body.feed else {
         kit::empty_state(

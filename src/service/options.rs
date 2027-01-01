@@ -41,6 +41,7 @@ impl Asset {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Timeframe {
+    M1,
     M5,
     M15,
     H1,
@@ -49,10 +50,11 @@ pub enum Timeframe {
 }
 
 impl Timeframe {
-    pub const ALL: [Self; 5] = [Self::M5, Self::M15, Self::H1, Self::H4, Self::D1];
+    pub const ALL: [Self; 6] = [Self::M1, Self::M5, Self::M15, Self::H1, Self::H4, Self::D1];
 
     pub fn interval(self) -> &'static str {
         match self {
+            Self::M1 => "1m",
             Self::M5 => "5m",
             Self::M15 => "15m",
             Self::H1 => "1h",
@@ -63,11 +65,23 @@ impl Timeframe {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::M1 => "1m",
             Self::M5 => "5m",
             Self::M15 => "15m",
             Self::H1 => "1h",
             Self::H4 => "4h",
             Self::D1 => "1D",
+        }
+    }
+
+    pub fn seconds(self) -> i64 {
+        match self {
+            Self::M1 => 60,
+            Self::M5 => 300,
+            Self::M15 => 900,
+            Self::H1 => 3600,
+            Self::H4 => 14_400,
+            Self::D1 => 86_400,
         }
     }
 }
@@ -202,11 +216,16 @@ fn fetch(asset: Asset, timeframe: Timeframe) -> Result<Snapshot, String> {
     })
 }
 
-/// Binance 永续 K 线，订单流服务也复用。
+/// Binance 永续 K 线（期权按内置的三个资产取）。
 pub(crate) fn fetch_candles(asset: Asset, timeframe: Timeframe) -> Result<Vec<Candle>, String> {
+    fetch_candles_for(asset.symbol(), timeframe)
+}
+
+/// 任意 Binance 永续合约的 K 线，订单流窗口复用。
+pub(crate) fn fetch_candles_for(symbol: &str, timeframe: Timeframe) -> Result<Vec<Candle>, String> {
     let url = format!(
         "https://fapi.binance.com/fapi/v1/klines?symbol={}&interval={}&limit=400",
-        asset.symbol(),
+        symbol,
         timeframe.interval()
     );
     let text = http::get_text(&url, &[("User-Agent", "DegenView")], Retry::Transient)
@@ -216,6 +235,18 @@ pub(crate) fn fetch_candles(asset: Asset, timeframe: Timeframe) -> Result<Vec<Ca
         return Err("K 线为空".to_owned());
     }
     Ok(candles)
+}
+
+/// 1 分钟 K 线：订单流在 1h/4h/1d 周期里用它们铺满当前这一根 K 线。
+pub(crate) fn fetch_1m_klines(symbol: &str, limit: usize) -> Result<Vec<Candle>, String> {
+    let url = format!(
+        "https://fapi.binance.com/fapi/v1/klines?symbol={}&interval=1m&limit={}",
+        symbol,
+        limit.clamp(1, 1500)
+    );
+    let text = http::get_text(&url, &[("User-Agent", "DegenView")], Retry::Transient)
+        .map_err(|error| format!("1m K 线请求失败：{error}"))?;
+    parse_klines(&text)
 }
 
 fn num(value: &Value) -> Option<f64> {

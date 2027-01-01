@@ -4,10 +4,11 @@
 use crate::clock::now_ms;
 use crate::service::net::http::{self, Retry};
 use crate::service::notify::Notify;
-use crate::service::options::{fetch_candles, Asset, Candle, Timeframe};
+use crate::service::options::{fetch_1m_klines, fetch_candles_for, Candle, Timeframe};
 use degenview_market_core::lock::lock;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 const REFRESH_MS: i64 = 15_000;
@@ -59,10 +60,43 @@ pub struct OrderFlow {
     pub quote_volume24: Option<f64>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PeriodBucket {
+    pub price: Option<f64>,
+    pub buy: f64,
+    pub sell: f64,
+    pub delta: f64,
+}
+
+/// 当前这一根 K 线（一个时间段）里的 1 秒网格数据：价格、逐秒主动买卖、CVD、气泡与成交量分布。
+#[derive(Clone, Debug, Default)]
+pub struct PeriodFlow {
+    pub open_ms: i64,
+    pub end_ms: i64,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+    pub buckets: Vec<PeriodBucket>,
+    pub cvd: Vec<f64>,
+    pub bubbles: Vec<LargeTrade>,
+    pub large_trades: Vec<LargeTrade>,
+    pub tape: Vec<LargeTrade>,
+    pub bubble_threshold: f64,
+    /// 当前这根 K 线的成交量分布：(价格, 金额)。
+    pub profile: Vec<(f64, f64)>,
+    pub poc: Option<f64>,
+    /// 逐笔成交热力图：每秒一列 × 价格档位，(主动买金额, 主动卖金额)。
+    pub heat: Vec<Vec<(f64, f64)>>,
+    pub heat_low: f64,
+    pub heat_high: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub candles: Vec<Candle>,
     pub flow: OrderFlow,
+    pub period: PeriodFlow,
     pub spot: f64,
     pub fetched_ms: i64,
 }
@@ -83,24 +117,75 @@ struct Cached {
     error: Option<String>,
 }
 
-type Key = (Asset, Timeframe);
+type Key = (String, Timeframe);
 static CACHE: LazyLock<Mutex<HashMap<Key, Cached>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static SYMBOLS: LazyLock<Mutex<Option<Vec<String>>>> = LazyLock::new(|| Mutex::new(None));
+static SYMBOLS_LOADING: AtomicBool = AtomicBool::new(false);
 
-pub fn view(asset: Asset, timeframe: Timeframe, now: i64, notify: &Notify) -> View {
+/// Binance 永续 USDT 合约列表（后台加载一次）。
+pub fn symbols(notify: &Notify) -> Vec<String> {
+    if let Some(list) = lock(&SYMBOLS).clone() {
+        return list;
+    }
+    if !SYMBOLS_LOADING.swap(true, Ordering::SeqCst) {
+        let notify = notify.clone();
+        let _ = std::thread::Builder::new()
+            .name("orderflow-symbols".to_owned())
+            .spawn(move || {
+                let list = fetch_symbols().unwrap_or_default();
+                if !list.is_empty() {
+                    *lock(&SYMBOLS) = Some(list);
+                }
+                SYMBOLS_LOADING.store(false, Ordering::SeqCst);
+                notify.notify();
+            });
+    }
+    Vec::new()
+}
+
+fn fetch_symbols() -> Result<Vec<String>, String> {
+    let text = http::get_text(
+        "https://fapi.binance.com/fapi/v1/exchangeInfo",
+        &[("User-Agent", "DegenView")],
+        Retry::Transient,
+    )
+    .map_err(|error| format!("合约列表请求失败：{error}"))?;
+    let root: Value =
+        serde_json::from_str(&text).map_err(|error| format!("合约列表解析失败：{error}"))?;
+    let mut symbols: Vec<String> = root["symbols"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter(|row| {
+                    row["contractType"].as_str() == Some("PERPETUAL")
+                        && row["quoteAsset"].as_str() == Some("USDT")
+                        && row["status"].as_str() == Some("TRADING")
+                })
+                .filter_map(|row| row["symbol"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    symbols.sort();
+    symbols.dedup();
+    Ok(symbols)
+}
+
+pub fn view(symbol: &str, timeframe: Timeframe, now: i64, notify: &Notify) -> View {
     let mut cache = lock(&CACHE);
-    let entry = cache.entry((asset, timeframe)).or_default();
+    let entry = cache.entry((symbol.to_owned(), timeframe)).or_default();
     let stale = entry.snapshot.is_none() || now - entry.fetched_ms > REFRESH_MS;
     let waited = now - entry.attempted_ms > (if entry.snapshot.is_some() { RETRY_MS } else { 0 });
     if stale && !entry.fetching && waited {
         entry.fetching = true;
         entry.attempted_ms = now;
         let notify = notify.clone();
+        let symbol = symbol.to_owned();
         let _ = std::thread::Builder::new()
             .name("binance-orderflow".to_owned())
             .spawn(move || {
-                let result = fetch(asset, timeframe);
+                let result = fetch(&symbol, timeframe);
                 let mut cache = lock(&CACHE);
-                let entry = cache.entry((asset, timeframe)).or_default();
+                let entry = cache.entry((symbol, timeframe)).or_default();
                 entry.fetching = false;
                 match result {
                     Ok(snapshot) => {
@@ -121,17 +206,44 @@ pub fn view(asset: Asset, timeframe: Timeframe, now: i64, notify: &Notify) -> Vi
     }
 }
 
-fn fetch(asset: Asset, timeframe: Timeframe) -> Result<Snapshot, String> {
-    let candles = fetch_candles(asset, timeframe)?;
-    let flow_5m = fetch_flow_5m(asset).unwrap_or((0.0, 0.0));
-    let trades = fetch_agg_trades(asset).unwrap_or_default();
-    let book = fetch_book(asset).unwrap_or_default();
-    let stats = fetch_stats(asset).unwrap_or_default();
+fn fetch(symbol: &str, timeframe: Timeframe) -> Result<Snapshot, String> {
+    let candles = fetch_candles_for(symbol, timeframe)?;
+    let flow_5m = fetch_flow_5m(symbol).unwrap_or((0.0, 0.0));
+    let trades = fetch_agg_trades(symbol).unwrap_or_default();
+    let book = fetch_book(symbol).unwrap_or_default();
+    let stats = fetch_stats(symbol).unwrap_or_default();
     let flow = build_flow(flow_5m, &trades, book, stats);
+    let now = now_ms();
+    let period_ms = timeframe.seconds() * 1000;
+    let open_ms = candles
+        .last()
+        .map(|candle| candle.open_ms)
+        .unwrap_or(now - now.rem_euclid(period_ms));
+    let large_period = timeframe.seconds() > 900;
+    let period_trades = if large_period {
+        Vec::new()
+    } else {
+        fetch_period_trades(symbol, open_ms, open_ms + period_ms)
+    };
+    let minute_bars = if large_period {
+        let minutes = (timeframe.seconds() / 60) as usize + 2;
+        fetch_1m_klines(symbol, minutes).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let period = build_period(
+        timeframe,
+        &candles,
+        &period_trades,
+        &minute_bars,
+        &trades,
+        open_ms,
+    );
     let spot = candles.last().map_or(0.0, |candle| candle.close);
     Ok(Snapshot {
         candles,
         flow,
+        period,
         spot,
         fetched_ms: now_ms(),
     })
@@ -172,16 +284,17 @@ struct Stats {
 }
 
 struct AggTrade {
+    id: u64,
     time_ms: i64,
     price: f64,
     qty: f64,
     buyer_is_maker: bool,
 }
 
-fn fetch_flow_5m(asset: Asset) -> Result<(f64, f64), String> {
+fn fetch_flow_5m(symbol: &str) -> Result<(f64, f64), String> {
     let url = format!(
         "https://fapi.binance.com/fapi/v1/klines?symbol={}&interval=1m&limit=5",
-        asset.symbol()
+        symbol
     );
     let text = http::get_text(&url, &[("User-Agent", "DegenView")], Retry::Transient)
         .map_err(|error| format!("5m 主动流请求失败：{error}"))?;
@@ -203,10 +316,10 @@ fn fetch_flow_5m(asset: Asset) -> Result<(f64, f64), String> {
     Ok((buy, sell))
 }
 
-fn fetch_agg_trades(asset: Asset) -> Result<Vec<AggTrade>, String> {
+fn fetch_agg_trades(symbol: &str) -> Result<Vec<AggTrade>, String> {
     let url = format!(
         "https://fapi.binance.com/fapi/v1/aggTrades?symbol={}&limit=1000",
-        asset.symbol()
+        symbol
     );
     let text = http::get_text(&url, &[("User-Agent", "DegenView")], Retry::Transient)
         .map_err(|error| format!("逐笔成交请求失败：{error}"))?;
@@ -214,7 +327,8 @@ fn fetch_agg_trades(asset: Asset) -> Result<Vec<AggTrade>, String> {
     let mut trades = Vec::new();
     if let Some(rows) = root.as_array() {
         for row in rows {
-            let (Some(time_ms), Some(price), Some(qty)) = (
+            let (Some(id), Some(time_ms), Some(price), Some(qty)) = (
+                num(&row["a"]).map(|value| value as u64),
                 num(&row["T"]).map(|value| value as i64),
                 num(&row["p"]),
                 num(&row["q"]),
@@ -222,6 +336,7 @@ fn fetch_agg_trades(asset: Asset) -> Result<Vec<AggTrade>, String> {
                 continue;
             };
             trades.push(AggTrade {
+                id,
                 time_ms,
                 price,
                 qty,
@@ -232,10 +347,10 @@ fn fetch_agg_trades(asset: Asset) -> Result<Vec<AggTrade>, String> {
     Ok(trades)
 }
 
-fn fetch_book(asset: Asset) -> Result<RawBook, String> {
+fn fetch_book(symbol: &str) -> Result<RawBook, String> {
     let url = format!(
         "https://fapi.binance.com/fapi/v1/depth?symbol={}&limit=100",
-        asset.symbol()
+        symbol
     );
     let text = http::get_text(&url, &[("User-Agent", "DegenView")], Retry::Transient)
         .map_err(|error| format!("盘口请求失败：{error}"))?;
@@ -262,11 +377,11 @@ fn fetch_book(asset: Asset) -> Result<RawBook, String> {
     })
 }
 
-fn fetch_stats(asset: Asset) -> Result<Stats, String> {
+fn fetch_stats(symbol: &str) -> Result<Stats, String> {
     let headers = [("User-Agent", "DegenView")];
     let premium_url = format!(
         "https://fapi.binance.com/fapi/v1/premiumIndex?symbol={}",
-        asset.symbol()
+        symbol
     );
     let premium: Value = serde_json::from_str(
         &http::get_text(&premium_url, &headers, Retry::Transient)
@@ -275,7 +390,7 @@ fn fetch_stats(asset: Asset) -> Result<Stats, String> {
     .map_err(|error| format!("资金费率解析失败：{error}"))?;
     let oi_url = format!(
         "https://fapi.binance.com/fapi/v1/openInterest?symbol={}",
-        asset.symbol()
+        symbol
     );
     let oi: Value = serde_json::from_str(
         &http::get_text(&oi_url, &headers, Retry::Transient)
@@ -284,7 +399,7 @@ fn fetch_stats(asset: Asset) -> Result<Stats, String> {
     .map_err(|error| format!("持仓量解析失败：{error}"))?;
     let ticker_url = format!(
         "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol={}",
-        asset.symbol()
+        symbol
     );
     let ticker: Value = serde_json::from_str(
         &http::get_text(&ticker_url, &headers, Retry::Transient)
@@ -299,6 +414,246 @@ fn fetch_stats(asset: Asset) -> Result<Stats, String> {
         low24: positive(num(&ticker["lowPrice"])),
         quote_volume24: positive(num(&ticker["quoteVolume"])),
     })
+}
+
+/// 当前 K 线时间段内的全部 aggTrades（从开盘起分页，最多约 14k 笔）。
+fn fetch_period_trades(symbol: &str, start_ms: i64, end_ms: i64) -> Vec<AggTrade> {
+    let headers = [("User-Agent", "DegenView")];
+    let mut trades = Vec::new();
+    let mut next_from: Option<u64> = None;
+    for _ in 0..14 {
+        let url = match next_from {
+            Some(id) => format!(
+                "https://fapi.binance.com/fapi/v1/aggTrades?symbol={}&fromId={id}&limit=1000",
+                symbol
+            ),
+            None => format!(
+                "https://fapi.binance.com/fapi/v1/aggTrades?symbol={}&startTime={start_ms}&limit=1000",
+                symbol
+            ),
+        };
+        let Ok(text) = http::get_text(&url, &headers, Retry::Transient) else {
+            break;
+        };
+        let Ok(root) = serde_json::from_str::<Value>(&text) else {
+            break;
+        };
+        let Some(rows) = root.as_array() else {
+            break;
+        };
+        if rows.is_empty() {
+            break;
+        }
+        let mut last_id = None;
+        for row in rows {
+            let (Some(id), Some(time_ms), Some(price), Some(qty)) = (
+                num(&row["a"]).map(|value| value as u64),
+                num(&row["T"]).map(|value| value as i64),
+                num(&row["p"]),
+                num(&row["q"]),
+            ) else {
+                continue;
+            };
+            last_id = Some(id);
+            if time_ms < start_ms {
+                continue;
+            }
+            if time_ms >= end_ms {
+                break;
+            }
+            trades.push(AggTrade {
+                id,
+                time_ms,
+                price,
+                qty,
+                buyer_is_maker: row["m"].as_bool().unwrap_or(false),
+            });
+        }
+        if rows.len() < 1000 {
+            break;
+        }
+        let Some(last_id) = last_id else { break };
+        next_from = Some(last_id + 1);
+    }
+    trades.sort_by_key(|trade| trade.time_ms);
+    trades.dedup_by_key(|trade| trade.id);
+    trades
+}
+
+fn build_period(
+    timeframe: Timeframe,
+    candles: &[Candle],
+    trades: &[AggTrade],
+    minute_bars: &[Candle],
+    fallback_trades: &[AggTrade],
+    open_ms: i64,
+) -> PeriodFlow {
+    let period_ms = timeframe.seconds() * 1000;
+    let end_ms = open_ms + period_ms;
+    let use_bars = trades.is_empty() && !minute_bars.is_empty();
+    let columns = if use_bars {
+        minute_bars.len().clamp(1, 900)
+    } else {
+        (period_ms / 1000).clamp(1, 900) as usize
+    };
+    let mut buckets = vec![PeriodBucket::default(); columns];
+    if use_bars {
+        for bar in minute_bars {
+            if bar.open_ms < open_ms || bar.open_ms >= end_ms {
+                continue;
+            }
+            let fraction = ((bar.open_ms - open_ms) as f64 / period_ms as f64).clamp(0.0, 0.999_999);
+            let index = (fraction * columns as f64).floor() as usize;
+            let bucket = &mut buckets[index];
+            bucket.price = Some(bar.close);
+            let buy = bar.taker_buy_quote.max(0.0);
+            let sell = (bar.quote_volume - buy).max(0.0);
+            bucket.buy += buy;
+            bucket.sell += sell;
+        }
+    } else {
+        for trade in trades {
+            let fraction = ((trade.time_ms - open_ms) as f64 / period_ms as f64).clamp(0.0, 0.999_999);
+            let index = (fraction * columns as f64).floor() as usize;
+            let notional = trade.price * trade.qty;
+            let bucket = &mut buckets[index];
+            bucket.price = Some(trade.price);
+            if trade.buyer_is_maker {
+                bucket.sell += notional;
+            } else {
+                bucket.buy += notional;
+            }
+        }
+    }
+    let mut running = 0.0;
+    let mut cvd = Vec::with_capacity(columns);
+    for bucket in &mut buckets {
+        bucket.delta = bucket.buy - bucket.sell;
+        running += bucket.delta;
+        cvd.push(running);
+    }
+    let candle = candles.last().copied();
+    let print_trades = if use_bars { fallback_trades } else { trades };
+    let max_notional = print_trades
+        .iter()
+        .map(|trade| trade.price * trade.qty)
+        .fold(0.0_f64, f64::max);
+    let bubble_threshold = if max_notional > 0.0 {
+        (max_notional * 0.15).max(10_000.0)
+    } else {
+        10_000.0
+    };
+    let print = |trade: &AggTrade| LargeTrade {
+        time_ms: trade.time_ms,
+        price: trade.price,
+        qty: trade.qty,
+        notional: trade.price * trade.qty,
+        buy: !trade.buyer_is_maker,
+    };
+    let bubbles: Vec<LargeTrade> = print_trades
+        .iter()
+        .filter(|trade| trade.price * trade.qty >= bubble_threshold)
+        .take(240)
+        .map(print)
+        .collect();
+    let mut large_trades: Vec<LargeTrade> = print_trades
+        .iter()
+        .filter(|trade| trade.price * trade.qty >= 100_000.0)
+        .map(print)
+        .collect();
+    large_trades.reverse();
+    large_trades.truncate(60);
+    let tape: Vec<LargeTrade> = print_trades.iter().rev().take(60).map(print).collect();
+
+    // 成交量分布、POC 与逐笔成交热力图
+    let mut profile = Vec::new();
+    let mut poc = None;
+    let heat_bins = 48usize;
+    let (heat_low, heat_high) = if use_bars {
+        minute_bars.iter().fold(
+            (f64::INFINITY, f64::NEG_INFINITY),
+            |(low, high), bar| (low.min(bar.low), high.max(bar.high)),
+        )
+    } else {
+        trades.iter().fold(
+            (f64::INFINITY, f64::NEG_INFINITY),
+            |(low, high), trade| (low.min(trade.price), high.max(trade.price)),
+        )
+    };
+    let (heat_low, heat_high) = if heat_low.is_finite() && heat_high > heat_low {
+        (heat_low, heat_high)
+    } else if candle.is_some() {
+        (candle.unwrap().low, candle.unwrap().high)
+    } else {
+        (0.0, 0.0)
+    };
+    let mut heat = vec![vec![(0.0_f64, 0.0_f64); heat_bins]; columns];
+    if heat_high > heat_low {
+        let span = heat_high - heat_low;
+        let mut profile_sums = vec![0.0_f64; heat_bins];
+        if use_bars {
+            for bar in minute_bars {
+                if bar.open_ms < open_ms || bar.open_ms >= end_ms || bar.quote_volume <= 0.0 {
+                    continue;
+                }
+                let fraction = ((bar.open_ms - open_ms) as f64 / period_ms as f64)
+                    .clamp(0.0, 0.999_999);
+                let column = (fraction * columns as f64).floor() as usize;
+                let bin = (((bar.close - heat_low) / span) * heat_bins as f64).floor() as isize;
+                let bin = bin.clamp(0, heat_bins as isize - 1) as usize;
+                let notional = bar.quote_volume;
+                let buy = bar.taker_buy_quote.clamp(0.0, notional);
+                heat[column][bin].0 += buy;
+                heat[column][bin].1 += notional - buy;
+                profile_sums[bin] += notional;
+            }
+        } else {
+            for trade in trades {
+                let fraction = ((trade.time_ms - open_ms) as f64 / period_ms as f64)
+                    .clamp(0.0, 0.999_999);
+                let column = (fraction * columns as f64).floor() as usize;
+                let bin = (((trade.price - heat_low) / span) * heat_bins as f64).floor() as isize;
+                let bin = bin.clamp(0, heat_bins as isize - 1) as usize;
+                let notional = trade.price * trade.qty;
+                if trade.buyer_is_maker {
+                    heat[column][bin].1 += notional;
+                } else {
+                    heat[column][bin].0 += notional;
+                }
+                profile_sums[bin] += notional;
+            }
+        }
+        for (index, sum) in profile_sums.iter().enumerate() {
+            let price = heat_low + span * (index as f64 + 0.5) / heat_bins as f64;
+            profile.push((price, *sum));
+        }
+        let best = profile_sums
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|(index, _)| index)
+            .unwrap_or(0);
+        poc = Some(heat_low + span * (best as f64 + 0.5) / heat_bins as f64);
+    }
+    PeriodFlow {
+        open_ms,
+        end_ms,
+        open: candle.map_or(0.0, |candle| candle.open),
+        high: candle.map_or(0.0, |candle| candle.high),
+        low: candle.map_or(0.0, |candle| candle.low),
+        close: candle.map_or(0.0, |candle| candle.close),
+        buckets,
+        cvd,
+        bubbles,
+        large_trades,
+        tape,
+        bubble_threshold,
+        profile,
+        poc,
+        heat,
+        heat_low,
+        heat_high,
+    }
 }
 
 fn build_flow(
@@ -453,6 +808,7 @@ mod tests {
     #[test]
     fn large_trades_and_the_wall_threshold_are_classified() {
         let trade = |price: f64, qty: f64, buyer_is_maker: bool| AggTrade {
+            id: 1,
             time_ms: 1000,
             price,
             qty,
