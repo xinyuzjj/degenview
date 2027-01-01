@@ -140,14 +140,15 @@ fn show(ui: &mut Ui, depth_host: &DepthHost) {
         };
         state.book.follow(Some(&market));
         let book_depth = depth_host.watch(ui.ctx(), &market, state.book.view());
-        // 盘口热力/右侧深度用独立视图：不受订单簿聚合档位影响，覆盖价格范围控制选出的区间。
+        // 盘口热力/右侧深度用独立细粒度视图：不受订单簿聚合档位影响，只按价格范围裁剪。
+        let tick = book_depth.tick;
         let chart_depth = depth_host.watch(
             ui.ctx(),
             &market,
             DepthView {
-                group: None,
+                group: (tick.as_f64() > 0.0).then(|| tick.times(10)),
                 centre: None,
-                rows: 400,
+                rows: 1200,
             },
         );
         egui::Panel::right("orderflow-orderbook")
@@ -743,51 +744,65 @@ fn chart(
         bubble_hits.push((pos2(x, y), radius, trade));
     }
 
-    // 最大挂单墙（实时 L2）
-    let mut top_ask: Option<(f64, f64)> = None;
-    let mut top_bid: Option<(f64, f64)> = None;
+    // 买卖挂单堆积实时标记（只统计当前价格范围内的挂单）
+    let step = depth.ladder.group.as_f64().max(1e-12);
+    let mut ask_levels: Vec<(f64, f64)> = Vec::new();
+    let mut bid_levels: Vec<(f64, f64)> = Vec::new();
     for row in &depth.ladder.rows {
         let price = row.price.as_f64();
-        if price <= 0.0 {
+        if price < low || price > high || price <= 0.0 {
             continue;
         }
         if row.ask > 0.0 {
-            let notional = price * row.ask;
-            if top_ask.is_none_or(|best| notional > best.1) {
-                top_ask = Some((price, notional));
-            }
+            ask_levels.push((price, price * row.ask));
         }
         if row.bid > 0.0 {
-            let notional = price * row.bid;
-            if top_bid.is_none_or(|best| notional > best.1) {
-                top_bid = Some((price, notional));
-            }
+            bid_levels.push((price, price * row.bid));
         }
     }
+    let ask_clusters = wall_clusters(ask_levels, step);
+    let bid_clusters = wall_clusters(bid_levels, step);
     let mut max_wall = 0.0_f64;
-    for (wall, ask) in [(top_ask, true), (top_bid, false)] {
-        let Some((price, notional)) = wall else { continue };
-        if price < low || price > high {
-            continue;
+    for (ask, clusters) in [(true, ask_clusters), (false, bid_clusters)] {
+        for (index, (price, notional)) in clusters.iter().enumerate() {
+            if *price < low || *price > high {
+                continue;
+            }
+            max_wall = max_wall.max(*notional);
+            let y = y_of(*price);
+            let color = if ask {
+                Color32::from_rgb(255, 120, 105)
+            } else {
+                Color32::from_rgb(95, 220, 150)
+            };
+            dashed_segment(
+                &painter,
+                pos2(plot.left(), y),
+                pos2(plot.right(), y),
+                with_alpha(color, 160),
+                1.0,
+            );
+            let label = if ask {
+                format!("卖 {}", fmt_usd(*notional))
+            } else if index == 0 {
+                format!("买 {} 承接", fmt_usd(*notional))
+            } else {
+                format!("买 {}", fmt_usd(*notional))
+            };
+            let pill_width = if label.contains("承接") { 112.0 } else { 78.0 };
+            let pill = Rect::from_min_size(
+                pos2(plot.left() + 4.0, y - 9.0),
+                vec2(pill_width, 17.0),
+            );
+            painter.rect_filled(pill, 3.0, with_alpha(color, 95));
+            painter.text(
+                pill.center(),
+                Align2::CENTER_CENTER,
+                label,
+                FontId::proportional(10.0),
+                Color32::from_white_alpha(240),
+            );
         }
-        max_wall = max_wall.max(notional);
-        let y = y_of(price);
-        let color = if ask {
-            Color32::from_rgb(255, 120, 105)
-        } else {
-            Color32::from_rgb(95, 220, 150)
-        };
-        dashed_segment(&painter, pos2(plot.left(), y), pos2(plot.right(), y), with_alpha(color, 160), 1.0);
-        let text = format!("{} {}", if ask { "卖" } else { "买" }, fmt_usd(notional));
-        let pill = Rect::from_min_size(pos2(plot.left() + 4.0, y - 9.0), vec2(74.0, 17.0));
-        painter.rect_filled(pill, 3.0, with_alpha(color, 90));
-        painter.text(
-            pill.center(),
-            Align2::CENTER_CENTER,
-            text,
-            FontId::proportional(10.0),
-            Color32::from_white_alpha(235),
-        );
     }
 
     // POC 线（VPVR 深度栏已删除，只保留这条参考线）
@@ -945,6 +960,37 @@ fn chart(
     }
 }
 
+fn wall_clusters(mut levels: Vec<(f64, f64)>, step: f64) -> Vec<(f64, f64)> {
+    if levels.is_empty() {
+        return Vec::new();
+    }
+    let mean = levels.iter().map(|(_, notional)| *notional).sum::<f64>() / levels.len() as f64;
+    let threshold = mean * 1.35;
+    levels.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut clusters: Vec<(f64, f64, f64)> = Vec::new(); // (price*notional, notional, last price)
+    for (price, notional) in levels {
+        if notional < threshold {
+            continue;
+        }
+        if let Some(last) = clusters.last_mut()
+            && price - last.2 <= step * 4.0
+        {
+            last.0 += price * notional;
+            last.1 += notional;
+            last.2 = price;
+            continue;
+        }
+        clusters.push((price * notional, notional, price));
+    }
+    let mut out: Vec<(f64, f64)> = clusters
+        .into_iter()
+        .map(|(weighted, notional, _)| (weighted / notional, notional))
+        .collect();
+    out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    out.truncate(2);
+    out
+}
+
 fn draw_depth_profile(
     painter: &Painter,
     rect: Rect,
@@ -993,7 +1039,8 @@ fn draw_depth_profile(
     if max_qty <= 0.0 {
         return;
     }
-    let bar_h = (rect.height() / 36.0).clamp(2.5, 7.0);
+    let level_count = (asks.len() + bids.len()).max(12);
+    let bar_h = (rect.height() / level_count as f32).clamp(1.2, 6.0);
     let inner_left = rect.left() + 4.0;
     let usable = (rect.width() - 8.0).max(10.0);
     for (price, qty) in &asks {
