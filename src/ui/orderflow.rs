@@ -6,6 +6,7 @@ use crate::host::depth::DepthHost;
 use crate::service::notify::Notify;
 use crate::service::options::Timeframe;
 use crate::service::orderflow::{self, LargeTrade, OrderFlow, Snapshot};
+use crate::ui::market_flow::{self, BookBody, BookFeed, MarketFlowState, Mode};
 use crate::ui::{kit, theme};
 use degenview_market_core::depth::{DepthMarket, DepthSnapshot, Link, View as DepthView};
 use degenview_market_core::exchange::{Exchange, ExchangeMarket, Market};
@@ -21,7 +22,6 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 const LEFT_GUTTER: f32 = 76.0;
-const ORDERBOOK_WIDTH: f32 = 196.0;
 const TIME_AXIS: f32 = 24.0;
 const TOP_RESERVE: f32 = 46.0;
 const CVD_HEIGHT: f32 = 104.0;
@@ -42,6 +42,7 @@ struct HeatFrame {
 struct State {
     symbol: String,
     timeframe: Timeframe,
+    market_flow: MarketFlowState,
     heat: VecDeque<HeatFrame>,
     last_sample_ms: i64,
 }
@@ -51,6 +52,10 @@ impl Default for State {
         Self {
             symbol: "BTCUSDT.P".to_owned(),
             timeframe: Timeframe::M5,
+            market_flow: MarketFlowState {
+                mode: Mode::Book,
+                ..Default::default()
+            },
             heat: VecDeque::new(),
             last_sample_ms: 0,
         }
@@ -109,15 +114,34 @@ fn show(ui: &mut Ui, depth_host: &DepthHost) {
             symbol: native.to_owned(),
             quote: Some("USDT".to_owned()),
         };
-        let depth = depth_host.watch(
-            ui.ctx(),
-            &market,
-            DepthView {
-                group: None,
-                centre: None,
-                rows: 80,
-            },
-        );
+        state.market_flow.mode = Mode::Book;
+        state.market_flow.book.follow(Some(&market));
+        let depth = depth_host.watch(ui.ctx(), &market, state.market_flow.book.view());
+        egui::Panel::right("orderflow-orderbook")
+            .resizable(true)
+            .default_size(380.0)
+            .min_size(300.0)
+            .max_size(500.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(12, 15, 22))
+                    .inner_margin(egui::Margin::same(10)),
+            )
+            .show(ui, |ui| {
+                let feed = BookFeed {
+                    venue: market.venue,
+                    symbol: &market.symbol,
+                    quote: market.quote.as_deref(),
+                    snapshot: &depth,
+                };
+                state.market_flow.mode = Mode::Book;
+                let _ = market_flow::show(
+                    ui,
+                    &mut state.market_flow,
+                    &market_flow::Body::Book(BookBody { feed: Some(feed) }),
+                );
+                state.market_flow.mode = Mode::Book;
+            });
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -216,7 +240,7 @@ fn header(ui: &mut Ui, state: &mut State) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(14.0);
                 ui.label(kit::text(
-                    "实时 1s · 当前一根K线（固定右侧）· Binance 永续 L2/逐笔 WebSocket",
+                    "实时 1s · 当前一根K线（固定右侧中间）· Binance 永续 L2/逐笔 WebSocket",
                     kit::size::CAPTION,
                     kit::REGULAR,
                     theme::text_tertiary(),
@@ -328,11 +352,8 @@ fn chart(
         live_low = live_close;
     }
 
-    let content_right = rect.right();
-    let book_right = content_right - 8.0;
-    let book_left = book_right - ORDERBOOK_WIDTH;
     let plot_left = rect.left() + LEFT_GUTTER;
-    let plot_right = book_left - 8.0;
+    let plot_right = rect.right() - 12.0;
     if plot_right - plot_left < 200.0 {
         return;
     }
@@ -348,11 +369,6 @@ fn chart(
     if plot.height() < 100.0 {
         return;
     }
-    let book_rect = Rect::from_min_max(
-        pos2(book_left, plot.top()),
-        pos2(book_right, time_bottom),
-    );
-
     // 价格范围：当前 K 线 + 滚动窗口内价格
     let mut low = f64::INFINITY;
     let mut high = f64::NEG_INFINITY;
@@ -390,9 +406,12 @@ fn chart(
         low = close * 0.999;
         high = close * 1.001;
     }
-    let padding = (high - low) * 0.07;
-    low -= padding;
-    high += padding;
+    if low.is_finite() && high.is_finite() && high > low {
+        let anchor = if live_close > 0.0 { live_close } else { (low + high) / 2.0 };
+        let half = ((anchor - low).max(high - anchor) * 1.12).max(anchor * 1e-6);
+        low = anchor - half;
+        high = anchor + half;
+    }
     let y_of = |price: f64| -> f32 {
         plot.bottom() - ((price - low) / (high - low)) as f32 * plot.height()
     };
@@ -440,48 +459,66 @@ fn chart(
         egui::StrokeKind::Inside,
     );
 
-    // 逐笔成交热力图底图
-    let max_cell = period
-        .heat
-        .iter()
-        .flat_map(|column| column.iter())
-        .map(|(buy, sell)| buy.max(*sell))
-        .fold(0.0_f64, f64::max);
-    if max_cell > 0.0 && period.heat_high > period.heat_low {
-        let column_width = plot.width() / columns as f32;
-        let bins = period.heat.first().map_or(0, Vec::len).max(1);
-        let bin_height = (plot.height() / bins as f32).max(1.0);
-        for (column_index, column) in period.heat.iter().enumerate() {
-            let ts = bucket_time(column_index);
-            if ts < window_start || ts > now {
-                continue;
+    // 逐笔成交热力图底图：按价格档做衰减累积，整段时间都有连续的流动性带
+    let bins = period.heat.first().map_or(0, Vec::len).max(1);
+    if !period.heat.is_empty() && period.heat_high > period.heat_low {
+        let mut decayed = vec![0.0_f64; bins];
+        let mut net = vec![0.0_f64; bins];
+        for column in &period.heat {
+            for (bin, (buy, sell)) in column.iter().enumerate() {
+                decayed[bin] += buy + sell;
+                net[bin] += buy - sell;
             }
-            let x = x_of(ts);
-            for (bin_index, (buy, sell)) in column.iter().enumerate() {
-                let total = buy.max(*sell);
-                if total <= 0.0 {
+        }
+        let mut smoothed: Vec<Vec<(f64, f64)>> = vec![vec![(0.0, 0.0); bins]; columns];
+        let mut max_level = 0.0_f64;
+        for (column_index, column) in period.heat.iter().enumerate() {
+            for bin in 0..bins {
+                decayed[bin] *= 0.994;
+                net[bin] *= 0.994;
+                let (buy, sell) = column[bin];
+                decayed[bin] += buy + sell;
+                net[bin] += buy - sell;
+                smoothed[column_index][bin] = (decayed[bin], net[bin]);
+                max_level = max_level.max(decayed[bin]);
+            }
+        }
+        if max_level > 0.0 {
+            let column_width = plot.width() / columns as f32;
+            let bin_height = (plot.height() / bins as f32).max(1.0);
+            for (column_index, column) in smoothed.iter().enumerate() {
+                let ts = bucket_time(column_index);
+                if ts < window_start || ts > now {
                     continue;
                 }
-                let price =
-                    period.heat_low + (period.heat_high - period.heat_low) * (bin_index as f64 + 0.5) / bins as f64;
-                let y = y_of(price);
-                if y < plot.top() - bin_height || y > plot.bottom() + bin_height {
-                    continue;
+                let x = x_of(ts);
+                for (bin_index, (level, signed)) in column.iter().enumerate() {
+                    if *level <= 0.0 {
+                        continue;
+                    }
+                    let price = period.heat_low
+                        + (period.heat_high - period.heat_low)
+                            * (bin_index as f64 + 0.5)
+                            / bins as f64;
+                    let y = y_of(price);
+                    if y < plot.top() - bin_height || y > plot.bottom() + bin_height {
+                        continue;
+                    }
+                    let alpha = ((level / max_level).powf(0.45) * 150.0 + 8.0).min(170.0) as u8;
+                    let color = if *signed >= 0.0 {
+                        Color32::from_rgba_unmultiplied(62, 175, 122, alpha)
+                    } else {
+                        Color32::from_rgba_unmultiplied(212, 76, 66, alpha)
+                    };
+                    painter.rect_filled(
+                        Rect::from_min_size(
+                            pos2(x - column_width / 2.0, y - bin_height / 2.0),
+                            vec2(column_width.max(1.0), bin_height.max(1.0)),
+                        ),
+                        0.0,
+                        color,
+                    );
                 }
-                let alpha = ((total / max_cell).powf(0.22) * 165.0 + 45.0).min(215.0) as u8;
-                let color = if buy >= sell {
-                    Color32::from_rgba_unmultiplied(72, 205, 142, alpha)
-                } else {
-                    Color32::from_rgba_unmultiplied(235, 96, 82, alpha)
-                };
-                painter.rect_filled(
-                    Rect::from_min_size(
-                        pos2(x - column_width / 2.0, y - bin_height / 2.0),
-                        vec2(column_width.max(1.0), bin_height.max(1.0)),
-                    ),
-                    0.0,
-                    color,
-                );
             }
         }
     }
@@ -529,7 +566,7 @@ fn chart(
 
     // 当前这一根 K 线：钉死在图表右边缘
     if live_close > 0.0 {
-        let x = plot.center().x;
+        let x = plot.right() - 10.0;
         let body_width = 12.0;
         let open = if period.open > 0.0 { period.open } else { live_close };
         let color = if live_close >= open {
@@ -694,9 +731,6 @@ fn chart(
         );
     }
 
-    // 实时订单簿：直接置于 K 线右侧
-    draw_orderbook(&painter, book_rect, depth, &state.symbol);
-
     // 底部 CVD / 每列 Delta
     draw_cvd(
         &painter,
@@ -744,7 +778,7 @@ fn chart(
     painter.text(
         pos2(rect.left() + 12.0, rect.top() + 34.0),
         Align2::LEFT_TOP,
-        "热力图：底=逐笔成交（绿买/红卖），亮条=实时 L2 挂单深度；K线固定在右侧滚动",
+        "热力图：底=逐笔成交流动性带（绿买/红卖），亮条=实时 L2 挂单深度；K线固定在右侧中间",
         FontId::proportional(10.0),
         theme::text_tertiary(),
     );
@@ -803,187 +837,6 @@ fn chart(
             }
         }
     }
-}
-
-fn draw_orderbook(painter: &Painter, rect: Rect, depth: &DepthSnapshot, symbol: &str) {
-    painter.rect_filled(rect, 4.0, BOOK_BG);
-    painter.rect_stroke(
-        rect,
-        4.0,
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 26)),
-        egui::StrokeKind::Inside,
-    );
-    painter.text(
-        pos2(rect.left() + 8.0, rect.top() + 5.0),
-        Align2::LEFT_TOP,
-        "实时订单簿",
-        FontId::proportional(11.5),
-        theme::text_primary(),
-    );
-    painter.text(
-        pos2(rect.right() - 8.0, rect.top() + 5.0),
-        Align2::RIGHT_TOP,
-        symbol,
-        FontId::proportional(9.5),
-        theme::text_tertiary(),
-    );
-
-    let rows: Vec<(f64, f64, f64)> = depth
-        .ladder
-        .rows
-        .iter()
-        .filter_map(|row| {
-            let price = row.price.as_f64();
-            if price > 0.0 && (row.bid > 0.0 || row.ask > 0.0) {
-                Some((price, row.bid, row.ask))
-            } else {
-                None
-            }
-        })
-        .collect();
-    if rows.is_empty() {
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            "等待实时 L2 盘口…",
-            FontId::proportional(11.0),
-            theme::text_tertiary(),
-        );
-        return;
-    }
-    let best_bid = rows
-        .iter()
-        .filter(|(_, bid, _)| *bid > 0.0)
-        .map(|(price, _, _)| *price)
-        .fold(f64::NEG_INFINITY, f64::max);
-    let best_ask = rows
-        .iter()
-        .filter(|(_, _, ask)| *ask > 0.0)
-        .map(|(price, _, _)| *price)
-        .fold(f64::INFINITY, f64::min);
-    if !best_bid.is_finite() || !best_ask.is_finite() {
-        return;
-    }
-    let mid = (best_bid + best_ask) / 2.0;
-
-    let mut asks: Vec<(f64, f64)> = rows
-        .iter()
-        .filter(|(price, _, ask)| *ask > 0.0 && *price >= best_ask)
-        .map(|(price, _, ask)| (*price, *ask))
-        .collect();
-    asks.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    asks.truncate(12);
-    asks.reverse();
-    let mut bids: Vec<(f64, f64)> = rows
-        .iter()
-        .filter(|(price, bid, _)| *bid > 0.0 && *price <= best_bid)
-        .map(|(price, bid, _)| (*price, *bid))
-        .collect();
-    bids.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    bids.truncate(12);
-
-    let max_qty = asks
-        .iter()
-        .chain(bids.iter())
-        .map(|(_, qty)| *qty)
-        .fold(0.0_f64, f64::max)
-        .max(1e-12);
-    let header_h = 26.0;
-    let spread_h = 24.0;
-    let footer_h = 20.0;
-    let available = (rect.height() - header_h - spread_h - footer_h - 8.0).max(40.0);
-    let count = (asks.len() + bids.len()).max(1) as f32;
-    let row_h = (available / count).clamp(12.0, 22.0);
-    let mut y = rect.top() + header_h;
-    let price_w = 72.0;
-
-    for (price, qty) in &asks {
-        let row = Rect::from_min_size(pos2(rect.left() + 4.0, y), vec2(rect.width() - 8.0, row_h));
-        let bar_w = ((*qty / max_qty) as f32 * row.width()).clamp(0.0, row.width());
-        painter.rect_filled(
-            Rect::from_min_max(pos2(row.right() - bar_w, row.top()), row.right_bottom()),
-            0.0,
-            Color32::from_rgba_unmultiplied(235, 96, 82, 34),
-        );
-        painter.text(
-            pos2(row.left() + 4.0, row.center().y),
-            Align2::LEFT_CENTER,
-            fmt_price(*price),
-            FontId::proportional(10.5),
-            Color32::from_rgb(255, 128, 112),
-        );
-        painter.text(
-            pos2(row.right() - 4.0, row.center().y),
-            Align2::RIGHT_CENTER,
-            fmt_qty(*qty),
-            FontId::proportional(10.0),
-            theme::text_secondary(),
-        );
-        y += row_h;
-    }
-
-    let spread_row = Rect::from_min_size(pos2(rect.left() + 4.0, y), vec2(rect.width() - 8.0, spread_h));
-    painter.rect_filled(spread_row, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 10));
-    painter.text(
-        pos2(spread_row.left() + 4.0, spread_row.center().y),
-        Align2::LEFT_CENTER,
-        format!("中间价 {}", fmt_price(mid)),
-        FontId::proportional(10.0),
-        theme::text_primary(),
-    );
-    let spread_bps = if mid > 0.0 {
-        (best_ask - best_bid) / mid * 10_000.0
-    } else {
-        0.0
-    };
-    painter.text(
-        pos2(spread_row.right() - 4.0, spread_row.center().y),
-        Align2::RIGHT_CENTER,
-        format!("价差 {:.2} bps", spread_bps),
-        FontId::proportional(9.5),
-        theme::text_tertiary(),
-    );
-    y += spread_h;
-
-    for (price, qty) in &bids {
-        let row = Rect::from_min_size(pos2(rect.left() + 4.0, y), vec2(rect.width() - 8.0, row_h));
-        let bar_w = ((*qty / max_qty) as f32 * row.width()).clamp(0.0, row.width());
-        painter.rect_filled(
-            Rect::from_min_max(pos2(row.right() - bar_w, row.top()), row.right_bottom()),
-            0.0,
-            Color32::from_rgba_unmultiplied(72, 205, 142, 34),
-        );
-        painter.text(
-            pos2(row.left() + 4.0, row.center().y),
-            Align2::LEFT_CENTER,
-            fmt_price(*price),
-            FontId::proportional(10.5),
-            Color32::from_rgb(102, 224, 158),
-        );
-        painter.text(
-            pos2(row.right() - 4.0, row.center().y),
-            Align2::RIGHT_CENTER,
-            fmt_qty(*qty),
-            FontId::proportional(10.0),
-            theme::text_secondary(),
-        );
-        y += row_h;
-    }
-    let _ = price_w;
-
-    let status = match depth.link {
-        Link::Live => "实时 L2 · WebSocket",
-        Link::Connecting => "连接中…",
-        Link::Reconnecting => "重连中…",
-        Link::Unlisted => "无盘口",
-    };
-    painter.text(
-        pos2(rect.left() + 8.0, rect.bottom() - 6.0),
-        Align2::LEFT_BOTTOM,
-        status,
-        FontId::proportional(9.5),
-        theme::text_tertiary(),
-    );
 }
 
 #[allow(clippy::too_many_arguments)]
