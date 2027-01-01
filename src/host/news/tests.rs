@@ -133,14 +133,15 @@ fn every_chinese_publisher_is_asked_once_for_a_coin() {
 }
 
 #[test]
-fn a_stock_list_asks_no_chinese_publishers_and_waits_for_nobody() {
-    let fake = Arc::new(Fake::default());
-    let host = NewsHost::new(fake.clone());
-    let ctx = egui::Context::default();
-    let news = host.view(&ctx, &apple(), false);
-    assert!(!news.loading && !news.failed);
-    assert!(news.articles.is_empty());
-    assert!(lock(&fake.asked).is_empty());
+fn a_stock_list_falls_back_to_the_english_feeds() {
+    let asks = asks(&apple());
+    assert!(asks.contains(&Ask::Alpaca(vec!["AAPL".to_owned()])));
+    assert!(asks.contains(&Ask::Yahoo(Subject::Share {
+        ticker: "AAPL".to_owned()
+    })));
+    assert!(asks
+        .iter()
+        .all(|ask| !matches!(ask, Ask::Publication(_))));
 }
 
 #[test]

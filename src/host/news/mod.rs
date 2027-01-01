@@ -67,8 +67,9 @@ enum Ask {
     Publication(NewsFeed),
 }
 
-/// What is asked for the stories of `query`: only the Chinese publishers. Alpaca and Yahoo carry
-/// English stories, which this fork leaves out rather than translating.
+/// What is asked for the stories of `query`: Chinese publishers for coins, and the English feeds
+/// (Alpaca, Yahoo) for markets with no Chinese source — shares, listings, indices, futures,
+/// currencies and metals.
 fn asks(query: &Query) -> Vec<Ask> {
     let publications = || {
         PUBLICATIONS
@@ -78,15 +79,33 @@ fn asks(query: &Query) -> Vec<Ask> {
     match query {
         Query::Everything => publications().collect(),
         Query::About(subjects) => {
-            // The publications write about coins only.
+            let mut asks = Vec::new();
             if subjects
                 .iter()
                 .any(|subject| matches!(subject, Subject::Coin { .. }))
             {
-                publications().collect()
-            } else {
-                Vec::new()
+                asks.extend(publications());
             }
+            let mut tickers: Vec<String> = subjects
+                .iter()
+                .filter_map(|subject| match subject {
+                    Subject::Share { ticker } => Some(ticker.clone()),
+                    _ => None,
+                })
+                .collect();
+            tickers.sort();
+            tickers.dedup();
+            if !tickers.is_empty() {
+                asks.push(Ask::Alpaca(tickers));
+            }
+            asks.extend(
+                subjects
+                    .iter()
+                    .filter(|subject| !matches!(subject, Subject::Coin { .. }))
+                    .cloned()
+                    .map(Ask::Yahoo),
+            );
+            asks
         }
     }
 }
